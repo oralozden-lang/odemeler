@@ -378,7 +378,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -397,7 +397,7 @@ const ICON = {
 
 /* ---------- state ---------- */
 const S = {
-  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", tm:null, lastBackup:null, failed:null, badRaw:null,
+  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
   tab:"ajanda", cursor:null, monthFilter:"all", q:"", catSel:loadCatSel(), filterOpen:false
 };
 
@@ -1267,30 +1267,21 @@ function setBseg(seg){
   S.bseg = seg; S.iq = ""; S.aggAll = false; render(); window.scrollTo(0, 0);
 }
 
-/* ---- Genel: title + text cards (no PIN). Tap a card to copy its text; {ay} {AY} {yıl} are filled from the month chosen at the top ---- */
-const TOKEN = /\{(ay|AY|yıl|YIL)\}/;
-function fillText(t){
-  const [y, m] = (S.tm || curPeriod()).split("-").map(Number), name = ML[m-1];
-  return String(t).replace(/\{(ay|AY|yıl|YIL)\}/g, (_, k) => k === "ay" ? name : k === "AY" ? name.toLocaleUpperCase("tr") : String(y));
-}
+/* ---- Genel: title + text cards (no PIN). Tap a card to copy its text exactly as written ---- */
 async function copyText(v, title){
   try { await navigator.clipboard.writeText(v); toast(`Kopyalandı: ${title}`); }
   catch(e){ toast("Kopyalanamadı. Uzun basıp seçerek kopyalayın."); }
 }
 function viewGenel(){
   const all = S.sube.general || [];
-  if(!all.length) return `<div class="state"><h2>Henüz metin yok</h2>Sık kullandığınız metinleri ve bilgileri ekleyin; karta dokununca kopyalanır. Metinde <b>{ay}</b> yazan yer seçili ayla dolar.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="gen-new">Kart ekle</button></div></div>`;
+  if(!all.length) return `<div class="state"><h2>Henüz metin yok</h2>Sık kullandığınız metinleri ve bilgileri ekleyin; karta dokununca kopyalanır.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="gen-new">Kart ekle</button></div></div>`;
   const q = S.iq.trim().toLocaleLowerCase("tr");
   const shown = all.slice().sort((a, b) => a.title.localeCompare(b.title, "tr")).filter(c => !q || (c.title + " " + c.note).toLocaleLowerCase("tr").includes(q));
   let h = `<label class="search" for="iq">${ICON.search}<input id="iq" type="search" placeholder="Genel bilgilerde ara" value="${esc(S.iq)}" autocomplete="off"></label>`;
-  if(all.some(c => TOKEN.test(c.note))){
-    const [y, m] = (S.tm || curPeriod()).split("-").map(Number);
-    h += `<div class="month-nav" style="margin:12px 0 0"><button class="icon-btn" type="button" data-act="tm-prev" aria-label="Önceki ay">${ICON.left}</button><h2>${ML[m-1]} ${y}</h2><button class="icon-btn" type="button" data-act="tm-next" aria-label="Sonraki ay">${ICON.right}</button></div>`;
-  }
   if(!shown.length) return h + `<div class="state"><h2>Sonuç yok</h2>Farklı bir kelimeyle arayın.</div>`;
   return h + `<div class="icards" style="margin-top:12px">` + shown.map(c => `
     <article class="icard tcard">
-      <button class="tmain" type="button" data-act="gen-copy" data-id="${esc(c.id)}" aria-label="Kopyala: ${esc(c.title)}"><h3>${esc(c.title)}</h3><p>${esc(fillText(c.note))}</p></button>
+      <button class="tmain" type="button" data-act="gen-copy" data-id="${esc(c.id)}" aria-label="Kopyala: ${esc(c.title)}"><h3>${esc(c.title)}</h3><p>${esc(c.note)}</p></button>
       <button class="ed" type="button" data-act="gen-edit" data-id="${esc(c.id)}">Düzenle</button>
     </article>`).join("") + `</div>`;
 }
@@ -1301,8 +1292,7 @@ function openGeneralEditor(id){
     <h3>${c ? "Kartı düzenle" : "Yeni genel bilgi"}</h3>
     <p class="lead">Şifre ya da kart numarası yazmayın; bu bölüm kilitli değildir.</p>
     <div class="field"><label for="gTitle">Başlık</label><input id="gTitle" value="${esc(c ? c.title : "")}" placeholder="Örn. Özden cari hesap ödemesi" ${c ? "" : "autofocus"}></div>
-    <div class="field"><label for="gNote">Metin</label><textarea id="gNote" rows="6">${esc(c ? c.note : "")}</textarea>
-      <div class="btns" style="margin-top:8px;flex-direction:row;gap:8px"><button class="btn ghost" type="button" data-ins="{ay}" style="padding:10px">+ Ay (Eylül)</button><button class="btn ghost" type="button" data-ins="{AY}" style="padding:10px">+ AY (EYLÜL)</button><button class="btn ghost" type="button" data-ins="{yıl}" style="padding:10px">+ Yıl</button></div></div>
+    <div class="field"><label for="gNote">Metin</label><textarea id="gNote" rows="6">${esc(c ? c.note : "")}</textarea></div>
     <p class="err" id="gErr"></p>
     <div class="btns">
       <button class="btn primary" type="button" id="gSave">${c ? "Kaydet" : "Kartı ekle"}</button>
@@ -1310,10 +1300,6 @@ function openGeneralEditor(id){
       <button class="btn ghost" type="button" id="gCancel">Vazgeç</button>
     </div>`, sh => {
     const note = sh.querySelector("#gNote");
-    sh.querySelectorAll("[data-ins]").forEach(b => b.onclick = () => {
-      const a = note.selectionStart ?? note.value.length, z = note.selectionEnd ?? a;
-      note.setRangeText(b.dataset.ins, a, z, "end"); note.focus();
-    });
     sh.querySelector("#gCancel").onclick = closeSheet;
     const save = general => { const prev = S.sube; S.sube = {...S.sube, general}; if(!persist()){ S.sube = prev; sh.querySelector("#gErr").textContent = dbErr(); return false; } return true; };
     const del = sh.querySelector("#gDel");
@@ -1857,9 +1843,7 @@ document.addEventListener("click", e => {
   else if(act === "bseg") setBseg(el.dataset.seg);
   else if(act === "gen-new") openGeneralEditor(null);
   else if(act === "gen-edit") openGeneralEditor(el.dataset.id);
-  else if(act === "gen-copy"){ const c = (S.sube.general || []).find(x => x.id === el.dataset.id); if(c) copyText(fillText(c.note), c.title); }
-  else if(act === "tm-prev"){ S.tm = addMonths(S.tm || curPeriod(), -1); render(); }
-  else if(act === "tm-next"){ S.tm = addMonths(S.tm || curPeriod(), 1); render(); }
+  else if(act === "gen-copy"){ const c = (S.sube.general || []).find(x => x.id === el.dataset.id); if(c) copyText(c.note, c.title); }
   else if(act === "card-new") openCardEditor(null);
   else if(act === "card-edit") openCardEditor(el.dataset.id);
   else if(act === "card-copy") copyQuiet(el.dataset.v, el.dataset.what);
