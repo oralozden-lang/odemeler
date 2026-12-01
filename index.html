@@ -299,7 +299,13 @@ body.selecting .fab{display:none}
 .item.past{opacity:.55}
 .agg-prev{max-height:38vh;overflow:auto;margin:0 0 12px}
 .agg-prev .item{padding:9px 12px}
-.seg.bseg button{padding:8px 2px}
+.seg.bseg button{padding:8px 2px;font-size:12.5px}
+.icard.tcard{position:relative;padding:0}
+.tmain{display:block;width:100%;text-align:left;background:transparent;border:0;padding:12px 78px 12px 14px;border-radius:var(--r);color:var(--ink)}
+.tmain:active{background:var(--accent-soft)}
+.tmain h3{font-family:var(--font-display);font-size:17px;margin:0 0 4px}
+.tmain p{margin:0;font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tcard .ed{position:absolute;top:10px;right:10px}
 @keyframes fade{from{opacity:0}}
 /* tab change by swipe: the new tab slides in from the side it came from */
 #view.from-r{animation:fromR .22s ease}
@@ -372,7 +378,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 22;
+const APP_VERSION = 23;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -391,7 +397,7 @@ const ICON = {
 
 /* ---------- state ---------- */
 const S = {
-  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
+  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], texts:[], tm:null, sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
   tab:"ajanda", cursor:null, monthFilter:"all", q:"", catSel:loadCatSel(), filterOpen:false
 };
 
@@ -695,6 +701,7 @@ const cleanInfos = list => (Array.isArray(list) ? list : []).filter(c => isObj(c
   ...c, id: String(c.id), title: String(c.title), note: String(c.note ?? ""), group: c.group === "genel" ? "genel" : "sube",
   fields: Array.isArray(c.fields) ? c.fields.filter(isObj).map(f => ({l: String(f.l ?? ""), v: String(f.v ?? "")})) : []
 }));
+const cleanTexts = list => (Array.isArray(list) ? list : []).filter(c => isObj(c) && c.title).map(c => ({id: String(c.id ?? "") || newId(), title: String(c.title), note: String(c.note ?? "")}));
 function migrate(d){
   if(!isObj(d)) throw new Error("not a backup");
   const out = {items: (Array.isArray(d.items) ? d.items : []).filter(isObj).map(cleanItem), months: {}, cats: cleanCats(d.cats)};
@@ -737,6 +744,7 @@ function load(){
     S.sube = cleanSube(d.sube);
     S.vault = cleanVault(d.vault);
     S.agg = cleanAgg(d.agg);
+    S.texts = cleanTexts(d.texts);
     S.lastBackup = typeof d.lastBackup === "string" ? d.lastBackup : null;
     if((d.schema || 1) < SCHEMA){
       // keep the pre-upgrade copy once, in case the upgrade gets something wrong
@@ -744,7 +752,7 @@ function load(){
       persist();
     }
   } catch(e){
-    S.items = []; S.months = {}; S.infos = []; S.agg = []; S.cats = DEFAULT_CATS.map(c => ({...c}));
+    S.items = []; S.months = {}; S.infos = []; S.agg = []; S.texts = []; S.cats = DEFAULT_CATS.map(c => ({...c}));
     S.failed = "Kayıtlı veriler okunamadı. Hiçbir şey silinmedi: önce ⋯ menüsünden ham veriyi yedek olarak alın, sonra yedekten geri yükleyin.";
     S.badRaw = raw;
     try { if(raw && localStorage.getItem(BAD_KEY) !== raw) localStorage.setItem(BAD_KEY, raw); } catch(e2){}
@@ -756,7 +764,7 @@ function persist(){
     return false;
   }
   try {
-    localStorage.setItem(KEY, JSON.stringify({version:1, schema:SCHEMA, items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, lastBackup:S.lastBackup}));
+    localStorage.setItem(KEY, JSON.stringify({version:1, schema:SCHEMA, items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, texts:S.texts, lastBackup:S.lastBackup}));
     return true;
   } catch(e){
     toast("Kaydedilemedi: telefonda yer kalmamış olabilir. Hemen yedek alın.");
@@ -1236,9 +1244,9 @@ function openFieldsEditor(backTo){
 /* ---------- bilgiler: Şubeler | Genel | Kartlar ---------- */
 function viewBilgiler(){
   const seg = S.bseg || "sube";
-  const segs = [["sube","Şubeler"],["genel","Genel"],["kart","Kartlar"],["agg","Aggregator"]];
+  const segs = [["sube","Şubeler"],["genel","Genel"],["kart","Kartlar"],["agg","Aggregator"],["metin","Metinler"]];
   const bar = `<div class="seg bseg" role="group" aria-label="Bilgiler">${segs.map(([k, l]) => `<button type="button" data-act="bseg" data-seg="${k}" aria-pressed="${seg === k}">${l}</button>`).join("")}</div>`;
-  return bar + (seg === "genel" ? viewGenel() : seg === "kart" ? viewKartlar() : seg === "agg" ? viewAgg() : viewSubeler());
+  return bar + (seg === "genel" ? viewGenel() : seg === "kart" ? viewKartlar() : seg === "agg" ? viewAgg() : seg === "metin" ? viewTexts() : viewSubeler());
 }
 function setBseg(seg){
   if(S.bseg === "kart" && seg !== "kart") lockVault();
@@ -1298,6 +1306,70 @@ function openGeneralEditor(id){
       const fields = [...box.querySelectorAll(".frow-ed")].map(r => { const [a, b] = r.querySelectorAll("input"); return {l: a.value.trim(), v: b.value.trim()}; }).filter(f => f.l || f.v);
       const card = {id: c ? c.id : newId(), title, fields, note: sh.querySelector("#gNote").value.trim()};
       if(!save([...(S.sube.general || []).filter(x => x.id !== card.id), card])) return;
+      closeSheet(); render(); toast(c ? "Kaydedildi" : `${title} eklendi`);
+    };
+  });
+}
+
+/* ---- Metinler: title + note, tap to copy; {ay} {AY} {yıl} are filled from the month chosen at the top ---- */
+function fillText(t){
+  const [y, m] = (S.tm || curPeriod()).split("-").map(Number), name = ML[m-1];
+  return String(t).replace(/\{(ay|AY|yıl|YIL)\}/g, (_, k) => k === "ay" ? name : k === "AY" ? name.toLocaleUpperCase("tr") : String(y));
+}
+async function copyText(v, title){
+  try { await navigator.clipboard.writeText(v); toast(`Kopyalandı: ${title}`); }
+  catch(e){ toast("Kopyalanamadı. Uzun basıp seçerek kopyalayın."); }
+}
+function viewTexts(){
+  if(!S.texts.length) return `<div class="state"><h2>Henüz metin yok</h2>Sık kullandığınız metinleri ekleyin; dokununca kopyalanır. Metinde <b>{ay}</b> yazan yer seçili ayla dolar.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="txt-new">Metin ekle</button></div></div>`;
+  const q = S.iq.trim().toLocaleLowerCase("tr");
+  const shown = S.texts.slice().sort((a, b) => a.title.localeCompare(b.title, "tr")).filter(c => !q || (c.title + " " + c.note).toLocaleLowerCase("tr").includes(q));
+  let h = `<label class="search" for="iq">${ICON.search}<input id="iq" type="search" placeholder="Metinlerde ara" value="${esc(S.iq)}" autocomplete="off"></label>`;
+  if(S.texts.some(c => /\{(ay|AY|yıl|YIL)\}/.test(c.note))){
+    const [y, m] = (S.tm || curPeriod()).split("-").map(Number);
+    h += `<div class="month-nav" style="margin:12px 0 0"><button class="icon-btn" type="button" data-act="tm-prev" aria-label="Önceki ay">${ICON.left}</button><h2>${ML[m-1]} ${y}</h2><button class="icon-btn" type="button" data-act="tm-next" aria-label="Sonraki ay">${ICON.right}</button></div>`;
+  }
+  if(!shown.length) return h + `<div class="state"><h2>Sonuç yok</h2>Farklı bir kelimeyle arayın.</div>`;
+  return h + `<div class="icards" style="margin-top:12px">` + shown.map(c => `
+    <article class="icard tcard">
+      <button class="tmain" type="button" data-act="txt-copy" data-id="${esc(c.id)}" aria-label="Kopyala: ${esc(c.title)}"><h3>${esc(c.title)}</h3><p>${esc(fillText(c.note))}</p></button>
+      <button class="ed" type="button" data-act="txt-edit" data-id="${esc(c.id)}">Düzenle</button>
+    </article>`).join("") + `</div>`;
+}
+function openTextEditor(id){
+  const c = id ? S.texts.find(x => x.id === id) : null;
+  if(id && !c) return;
+  openSheet(`
+    <h3>${c ? "Metni düzenle" : "Yeni metin"}</h3>
+    <p class="lead">Şifre ya da kart numarası yazmayın; bu bölüm kilitli değildir.</p>
+    <div class="field"><label for="tTitle">Başlık</label><input id="tTitle" value="${esc(c ? c.title : "")}" placeholder="Örn. Özden cari hesap ödemesi" ${c ? "" : "autofocus"}></div>
+    <div class="field"><label for="tNote">Metin</label><textarea id="tNote" rows="6">${esc(c ? c.note : "")}</textarea>
+      <div class="btns" style="margin-top:8px;flex-direction:row;gap:8px"><button class="btn ghost" type="button" data-ins="{ay}" style="padding:10px">+ Ay (Eylül)</button><button class="btn ghost" type="button" data-ins="{AY}" style="padding:10px">+ AY (EYLÜL)</button><button class="btn ghost" type="button" data-ins="{yıl}" style="padding:10px">+ Yıl</button></div></div>
+    <p class="err" id="tErr"></p>
+    <div class="btns">
+      <button class="btn primary" type="button" id="tSave">${c ? "Kaydet" : "Metni ekle"}</button>
+      ${c ? `<button class="btn danger" type="button" id="tDel">Bu metni sil</button>` : ""}
+      <button class="btn ghost" type="button" id="tCancel">Vazgeç</button>
+    </div>`, sh => {
+    const note = sh.querySelector("#tNote");
+    sh.querySelectorAll("[data-ins]").forEach(b => b.onclick = () => {
+      const a = note.selectionStart ?? note.value.length, z = note.selectionEnd ?? a;
+      note.setRangeText(b.dataset.ins, a, z, "end"); note.focus();
+    });
+    sh.querySelector("#tCancel").onclick = closeSheet;
+    const save = list => { const prev = S.texts; S.texts = list; if(!persist()){ S.texts = prev; sh.querySelector("#tErr").textContent = dbErr(); return false; } return true; };
+    const del = sh.querySelector("#tDel");
+    if(del) del.onclick = () => {
+      if(del.dataset.confirm !== "1"){ del.dataset.confirm = "1"; del.textContent = "Silmek için tekrar dokunun"; return; }
+      if(!save(S.texts.filter(x => x.id !== id))) return;
+      closeSheet(); render();
+      toast(`${c.title} silindi`, "Geri al", () => { S.texts = [...S.texts, c]; persist(); render(); });
+    };
+    sh.querySelector("#tSave").onclick = () => {
+      const title = sh.querySelector("#tTitle").value.trim();
+      if(!title){ sh.querySelector("#tErr").textContent = "Metne bir başlık verin."; return; }
+      const card = {id: c ? c.id : newId(), title, note: note.value.trim()};
+      if(!save([...S.texts.filter(x => x.id !== card.id), card])) return;
       closeSheet(); render(); toast(c ? "Kaydedildi" : `${title} eklendi`);
     };
   });
@@ -1825,6 +1897,11 @@ document.addEventListener("click", e => {
   else if(act === "copy") copyValue(el.dataset.v);
   else if(act === "share") shareValue(el.dataset.v);
   else if(act === "bseg") setBseg(el.dataset.seg);
+  else if(act === "txt-new") openTextEditor(null);
+  else if(act === "txt-edit") openTextEditor(el.dataset.id);
+  else if(act === "txt-copy"){ const c = S.texts.find(x => x.id === el.dataset.id); if(c) copyText(fillText(c.note), c.title); }
+  else if(act === "tm-prev"){ S.tm = addMonths(S.tm || curPeriod(), -1); render(); }
+  else if(act === "tm-next"){ S.tm = addMonths(S.tm || curPeriod(), 1); render(); }
   else if(act === "gen-new") openGeneralEditor(null);
   else if(act === "gen-edit") openGeneralEditor(el.dataset.id);
   else if(act === "card-new") openCardEditor(null);
@@ -1866,7 +1943,7 @@ document.addEventListener("input", e => {
   if(e.target.id === "q"){ S.q = e.target.value; render(); }
   if(e.target.id === "iq"){ S.iq = e.target.value; render(); }
 });
-$("#fab").onclick = () => S.failed ? toast("Önce kayıtlı verileri yedekten geri yükleyin.") : S.tab === "bilgiler" ? (S.bseg === "genel" ? openGeneralEditor(null) : S.bseg === "kart" ? (V.key ? openCardEditor(null) : toast("Önce kartların kilidini açın.")) : S.bseg === "agg" ? openAggImport() : openBranchEditor(null)) : openEditor(null);
+$("#fab").onclick = () => S.failed ? toast("Önce kayıtlı verileri yedekten geri yükleyin.") : S.tab === "bilgiler" ? (S.bseg === "genel" ? openGeneralEditor(null) : S.bseg === "kart" ? (V.key ? openCardEditor(null) : toast("Önce kartların kilidini açın.")) : S.bseg === "agg" ? openAggImport() : S.bseg === "metin" ? openTextEditor(null) : openBranchEditor(null)) : openEditor(null);
 $("#menuBtn").onclick = openMenu;
 
 function setTab(tab){
@@ -2351,7 +2428,7 @@ function openCats(){
 }
 
 function backupData(){
-  return {app:"odeme-takvimi", version:1, schema:SCHEMA, exported:new Date().toISOString(), items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg};
+  return {app:"odeme-takvimi", version:1, schema:SCHEMA, exported:new Date().toISOString(), items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, texts:S.texts};
 }
 function markBackedUp(){ if(S.failed) return; S.lastBackup = new Date().toISOString(); persist(); render(); }
 // While saved data cannot be read, "backup" hands out that unreadable text untouched, so it can still be rescued.
@@ -2444,12 +2521,14 @@ function openMenu(){
       const items = data.items.filter(i => i && i.id && i.name);
       const replacesSube = isObj(data.sube) && S.sube.branches.length;
       const replacesAgg = Array.isArray(data.agg) && S.agg.length;
-      if((S.items.length || replacesSube || replacesAgg) && imp.dataset.confirm !== "1"){
+      const replacesTexts = Array.isArray(data.texts) && S.texts.length;
+      if((S.items.length || replacesSube || replacesAgg || replacesTexts) && imp.dataset.confirm !== "1"){
         imp.dataset.confirm = "1";
         const parts = [];
         if(S.items.length) parts.push(`mevcut ${S.items.length} kalemin yerine ${items.length} kalem`);
         if(replacesSube) parts.push(`${S.sube.branches.length} şubenin yerine ${cleanSube(data.sube).branches.length} şube`);
         if(replacesAgg) parts.push(`${S.agg.length} Aggregator satırının yerine ${cleanAgg(data.agg).length} satır`);
+        if(replacesTexts) parts.push(`${S.texts.length} metnin yerine ${cleanTexts(data.texts).length} metin`);
         imp.textContent = `${parts.join(" ve ")} yüklensin mi? Onaylamak için tekrar dokunun`.replace(/^./, c => c.toLocaleUpperCase("tr"));
         return;
       }
@@ -2465,10 +2544,11 @@ function openMenu(){
         if(!Array.isArray(data.sube.general)) sube.general = S.sube.general;
         S.sube = sube;
       }
-      const prevVault = S.vault, prevAgg = S.agg;
+      const prevVault = S.vault, prevAgg = S.agg, prevTexts = S.texts;
       if(isObj(data.vault)){ S.vault = cleanVault(data.vault); lockVault(); }  // cards open with the PIN they were saved under
+      if(Array.isArray(data.texts)) S.texts = cleanTexts(data.texts);
       if(Array.isArray(data.agg)) S.agg = cleanAgg(data.agg);  // a backup from before Aggregator keeps the current list
-      if(!persist()){ S.items = prev.items; S.months = prev.months; S.cats = prev.cats; S.infos = prevInfos; S.sube = prevSube; S.vault = prevVault; S.agg = prevAgg; S.failed = prevFailed; msg.textContent = dbErr(); return; }
+      if(!persist()){ S.items = prev.items; S.months = prev.months; S.cats = prev.cats; S.infos = prevInfos; S.sube = prevSube; S.vault = prevVault; S.agg = prevAgg; S.texts = prevTexts; S.failed = prevFailed; msg.textContent = dbErr(); return; }
       S.badRaw = null;
       closeSheet(); render(); toast(`${mig.items.length} kalem yedekten yüklendi`);
     };
