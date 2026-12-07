@@ -65,6 +65,13 @@ header.top .date{color:var(--muted);font-size:13px;font-weight:500;margin-top:2p
 .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 4px 8px}
 .sec-head h2{font-family:var(--font-display);font-size:17px;margin:0;display:flex;align-items:center;gap:8px}
 .sec-head h2 .count{font-family:var(--font-body);font-size:12px;font-weight:700;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:99px;padding:1px 8px}
+.count.tog{position:relative;cursor:pointer;font:inherit;font-family:var(--font-body);font-size:12px;font-weight:700;line-height:1.45;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:99px;padding:1px 8px}
+.count.tog::after{content:"";position:absolute;inset:-12px -10px}  /* 44 px touch area around the small pill */
+.count.tog[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.day-head > span:first-child{display:flex;align-items:center;gap:8px}
+.paidline{display:block;width:100%;min-height:44px;padding:10px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;text-align:left}
+.paidline:first-child{border-top:0}
+.paidline b{color:var(--accent)}
 .sec-head .sum{font-size:13px;color:var(--muted);font-weight:600}
 .sec-late h2{color:var(--late)}
 .list{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden}
@@ -386,7 +393,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 26;
+const APP_VERSION = 27;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -406,7 +413,7 @@ const ICON = {
 /* ---------- state ---------- */
 const S = {
   items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
-  tab:"ajanda", cursor:null, monthFilter:"all", q:"", catSel:loadCatSel(), filterOpen:false, dr:null, dateOpen:false, drPick:false
+  tab:"ajanda", hidePaid:new Set(), cursor:null, monthFilter:"all", q:"", catSel:loadCatSel(), filterOpen:false, dr:null, dateOpen:false, drPick:false
 };
 
 /* ---------- helpers ---------- */
@@ -899,13 +906,26 @@ function rowHTML(o, opts = {}){
     <div class="amt num">${amtHTML(o.amt, o.it)}</div>
   </div>`;
 }
+// "2/26" on a section or day: tapping it hides the paid ones there (and shows them again). Remembered per
+// section until the app is closed.
+function countHTML(key, open, all){
+  if(!key || open === all) return `<span class="count">${open}</span>`;
+  const on = S.hidePaid.has(key);
+  return `<button class="count tog" type="button" data-act="hide-paid" data-key="${esc(key)}" aria-pressed="${on}" aria-label="${on ? "Ödenenleri göster" : "Sadece kalanları göster"}">${on ? open + " kalan" : open + "/" + all}</button>`;
+}
+function listBodyHTML(list, key, opts){
+  const paidN = list.filter(o => o.paid).length;
+  if(!key || !paidN || !S.hidePaid.has(key)) return list.map(o => rowHTML(o, opts)).join("");
+  return list.filter(o => !o.paid).map(o => rowHTML(o, opts)).join("") +
+    `<button class="paidline" type="button" data-act="hide-paid" data-key="${esc(key)}">${paidN} ödenen gizli · <b>Göster</b></button>`;
+}
 function sectionHTML(title, list, opts = {}){
   if(!list.length && !opts.showEmpty) return "";
   const open = list.filter(o => !o.paid);
   const total = sum(open);
   return `<section class="section ${opts.cls||""}">
-    <div class="sec-head"><h2>${esc(title)} <span class="count">${open.length}${list.length!==open.length?"/"+list.length:""}</span></h2>${total ? `<span class="sum num">${tl(total)}</span>` : ""}</div>
-    <div class="list">${list.length ? list.map(o => rowHTML(o, opts)).join("") : `<div class="empty-line">${esc(opts.emptyText||"Ödeme yok.")}</div>`}</div>
+    <div class="sec-head"><h2>${esc(title)} ${countHTML(opts.key, open.length, list.length)}</h2>${total ? `<span class="sum num">${tl(total)}</span>` : ""}</div>
+    <div class="list">${list.length ? listBodyHTML(list, opts.key, opts) : `<div class="empty-line">${esc(opts.emptyText||"Ödeme yok.")}</div>`}</div>
   </section>`;
 }
 
@@ -965,8 +985,8 @@ function viewAjanda(){
   if(late.length) h += `<button class="alert" type="button" data-act="jump-late">${ICON.alert}<span class="grow">${late.length} ödeme gecikti</span><span class="num">${tl(sum(late))}</span></button>`;
   h += sectionHTML("Gecikenler", late, {cls:"sec-late"});
   h += renewalsHTML();
-  h += sectionHTML("Bugün", today, {showEmpty:!searching, hideDate:true, emptyText:"Bugün vadesi gelen ödeme yok."});
-  h += sectionHTML("Önümüzdeki 7 gün", week, {showEmpty:!searching, emptyText:"Bu hafta başka ödeme yok."});
+  h += sectionHTML("Bugün", today, {key:"today", showEmpty:!searching, hideDate:true, emptyText:"Bugün vadesi gelen ödeme yok."});
+  h += sectionHTML("Önümüzdeki 7 gün", week, {key:"week", showEmpty:!searching, emptyText:"Bu hafta başka ödeme yok."});
   h += sectionHTML("8–30 gün içinde", soon);
   if(searching && !late.length && !today.length && !week.length && !soon.length) h += `<div class="state"><h2>Sonuç yok</h2>Önümüzdeki 30 günde bu aramaya uyan ödeme yok.</div>`;
   return h;
@@ -988,15 +1008,16 @@ function ajandaRange(r, t, late){
   </div>`;
   if(lateOut.length) h += `<button class="alert" type="button" data-act="late-show">${ICON.alert}<span class="grow">${lateOut.length} ödeme gecikti</span><span class="num">${tl(sum(lateOut))}</span></button>`;
   if(!list.length) return h + `<div class="state"><h2>Sonuç yok</h2>Bu tarihlerde ödeme yok.</div>`;
-  return h + dayGroupsHTML(list, t);
+  return h + dayGroupsHTML(list, t, true);
 }
-function dayGroupsHTML(list, t){
+function dayGroupsHTML(list, t, keyed){
   const groups = new Map();
   for(const o of list){ if(!groups.has(o.date)) groups.set(o.date, []); groups.get(o.date).push(o); }
   let h = "";
   for(const [date, g] of groups){
-    h += `<section class="section"><div class="day-head${date===t?" today":""}"><span>${esc(fd(fmtHead, date))}${date===t?" · Bugün":""}</span><span class="num">${tl(sum(g))}</span></div>
-      <div class="list">${g.map(o => rowHTML(o,{hideDate:true})).join("")}</div></section>`;
+    const key = keyed ? "d:" + date : null, open = g.filter(o => !o.paid).length;
+    h += `<section class="section"><div class="day-head${date===t?" today":""}"><span>${esc(fd(fmtHead, date))}${date===t?" · Bugün":""}${key && open !== g.length ? " " + countHTML(key, open, g.length) : ""}</span><span class="num">${tl(sum(g))}</span></div>
+      <div class="list">${listBodyHTML(g, key, {hideDate:true})}</div></section>`;
   }
   return h;
 }
@@ -1912,6 +1933,7 @@ document.addEventListener("click", e => {
   else if(act === "renew") openRenewal(row.dataset.id, el.dataset.key);
   else if(act === "cats"){ S.filterOpen = false; render(); openCats(); }
   else if(act === "filter-toggle"){ S.filterOpen = !S.filterOpen; S.dateOpen = S.drPick = false; render(); }
+  else if(act === "hide-paid"){ const k = el.dataset.key; if(S.hidePaid.has(k)) S.hidePaid.delete(k); else S.hidePaid.add(k); render(); }
   else if(act === "date-toggle"){ S.dateOpen = !S.dateOpen; S.filterOpen = false; S.drPick = S.dateOpen && !!S.dr && S.dr.kind === "custom"; render(); }
   else if(act === "date-clear"){ S.dr = null; S.dateOpen = S.drPick = false; render(); }
   else if(act === "dr-apply"){
