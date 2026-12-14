@@ -314,7 +314,27 @@ body.selecting .fab{display:none}
 .item.past{opacity:.55}
 .agg-prev{max-height:38vh;overflow:auto;margin:0 0 12px}
 .agg-prev .item{padding:9px 12px}
-.seg.bseg button{padding:8px 2px}
+.seg.bseg button{padding:8px 2px;flex:auto}
+.hero .eye{border:0;background:transparent;color:var(--hero-muted);width:44px;height:44px;margin:-12px -12px -12px 0;display:grid;place-items:center}
+.hero .eye svg{width:20px;height:20px}
+.bkrates{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-top:10px;padding:12px 14px;min-height:44px;font-size:14px}
+.bkrates .grow{flex:1;min-width:0}
+.bkrates small{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.bkcard{padding:0}
+.bkmain{display:block;width:100%;border:0;background:transparent;text-align:left;padding:12px 14px 10px}
+.bkhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.bkhead b{font-size:16px;white-space:nowrap}
+.bkline{display:flex;align-items:flex-start;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.bkline .grow{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.bkline .num{text-align:right;font-weight:700;white-space:nowrap}
+.bkline .num small{display:block;font-weight:600;font-size:12px;color:var(--muted)}
+.bkupd{font-size:12px;color:var(--muted);font-weight:600;padding-top:6px}
+.bkrow{border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px;display:grid;gap:6px}
+.bkrow .r1,.bkrow .r2{display:flex;gap:6px;align-items:center}
+.bkrow input,.bkrow select{min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px}
+.bkrow .r1 input{flex:1}
+.bkrow .r2 select{flex:1}
+.bkrow .ib{flex:none;width:44px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;color:var(--muted)}
 .icard.tcard{position:relative;padding:0}
 .tmain{display:block;width:100%;text-align:left;background:transparent;border:0;padding:12px 78px 12px 14px;border-radius:var(--r);color:var(--ink)}
 .tmain:active{background:var(--accent-soft)}
@@ -393,7 +413,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -401,6 +421,8 @@ const ALL = [1,2,3,4,5,6,7,8,9,10,11,12];
 const DAY = 864e5;
 
 const ICON = {
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   note:'<svg class="note-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4h14v12l-4 4H5z"/><path d="M9 9h6M9 13h4"/></svg>',
   alert:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>',
@@ -412,7 +434,7 @@ const ICON = {
 
 /* ---------- state ---------- */
 const S = {
-  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
+  items:[], months:{}, cats:DEFAULT_CATS.map(c => ({...c})), infos:[], sube:null, vault:null, agg:[], banka:{banks:[], rates:{}}, aggK:"", aggAll:false, brField:"", bseg:"sube", iq:"", lastBackup:null, failed:null, badRaw:null,
   tab:"ajanda", hidePaid:new Set(), cursor:null, monthFilter:"all", q:"", catSel:loadCatSel(), filterOpen:false, dr:null, dateOpen:false, drPick:false
 };
 
@@ -800,6 +822,7 @@ function load(){
     S.sube = cleanSube(d.sube);
     S.vault = cleanVault(d.vault);
     S.agg = cleanAgg(d.agg);
+    S.banka = cleanBanka(d.banka);
     S.lastBackup = typeof d.lastBackup === "string" ? d.lastBackup : null;
     let moved = false;
     if(Array.isArray(d.texts) && d.texts.length){ S.sube = {...S.sube, general: mergeGeneral(S.sube.general, d.texts)}; moved = true; }  // v23 "Metinler" now live in Genel
@@ -812,7 +835,7 @@ function load(){
       persist();
     }
   } catch(e){
-    S.items = []; S.months = {}; S.infos = []; S.agg = []; S.cats = DEFAULT_CATS.map(c => ({...c}));
+    S.items = []; S.months = {}; S.infos = []; S.agg = []; S.banka = cleanBanka(null); S.cats = DEFAULT_CATS.map(c => ({...c}));
     S.failed = "Kayıtlı veriler okunamadı. Hiçbir şey silinmedi: önce ⋯ menüsünden ham veriyi yedek olarak alın, sonra yedekten geri yükleyin.";
     S.badRaw = raw;
     try { if(raw && localStorage.getItem(BAD_KEY) !== raw) localStorage.setItem(BAD_KEY, raw); } catch(e2){}
@@ -824,7 +847,7 @@ function persist(){
     return false;
   }
   try {
-    localStorage.setItem(KEY, JSON.stringify({version:1, schema:SCHEMA, items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, lastBackup:S.lastBackup}));
+    localStorage.setItem(KEY, JSON.stringify({version:1, schema:SCHEMA, items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, banka:S.banka, lastBackup:S.lastBackup}));
     return true;
   } catch(e){
     toast("Kaydedilemedi: telefonda yer kalmamış olabilir. Hemen yedek alın.");
@@ -1354,9 +1377,9 @@ function openFieldsEditor(backTo){
 /* ---------- bilgiler: Şubeler | Genel | Kartlar ---------- */
 function viewBilgiler(){
   const seg = S.bseg || "sube";
-  const segs = [["sube","Şubeler"],["genel","Genel"],["kart","Kartlar"],["agg","Aggregator"]];
+  const segs = [["sube","Şubeler"],["genel","Genel"],["kart","Kartlar"],["banka","Banka"],["agg","Aggregator"]];
   const bar = `<div class="seg bseg" role="group" aria-label="Bilgiler">${segs.map(([k, l]) => `<button type="button" data-act="bseg" data-seg="${k}" aria-pressed="${seg === k}">${l}</button>`).join("")}</div>`;
-  return bar + (seg === "genel" ? viewGenel() : seg === "kart" ? viewKartlar() : seg === "agg" ? viewAgg() : viewSubeler());
+  return bar + (seg === "genel" ? viewGenel() : seg === "kart" ? viewKartlar() : seg === "agg" ? viewAgg() : seg === "banka" ? viewBanka() : viewSubeler());
 }
 function setBseg(seg){
   if(S.bseg === "kart" && seg !== "kart") lockVault();
@@ -1806,6 +1829,212 @@ function openAggEdit(id){
   });
 }
 
+/* ---- Banka: what sits in each bank, split into free balance, blocked (POS) and invested (fund, bond…) ----
+   Only the latest figure is kept, with the day it was last updated; it is a glance, not a ledger. Foreign
+   currency counts in the TL total at the rate typed in under Kurlar (nothing is fetched from the internet). */
+const BK_KINDS = [["serbest","Serbest"],["bloke","Bloke"],["yatirim","Yatırım"]];
+const BK_HUE = {serbest:150, bloke:28, yatirim:228};
+const kindLbl = k => (BK_KINDS.find(x => x[0] === k) || BK_KINDS[0])[1];
+const CURS = ["TRY","USD","EUR","GBP"];
+function cleanBanka(d){
+  const out = {banks:[], rates:{}};
+  if(!isObj(d)) return out;
+  if(Array.isArray(d.banks)) out.banks = d.banks.filter(isObj).map(b => ({
+    id: String(b.id ?? "") || newId(), name: String(b.name ?? "").trim(), at: isDate(b.at) ? b.at : null,
+    lines: (Array.isArray(b.lines) ? b.lines : []).filter(isObj).map(l => ({
+      id: String(l.id ?? "") || newId(), label: String(l.label ?? "").trim(),
+      kind: BK_KINDS.some(k => k[0] === l.kind) ? l.kind : "serbest", cur: CURS.includes(l.cur) ? l.cur : "TRY", amount: numOrNull(l.amount)
+    }))
+  })).filter(b => b.name);
+  if(isObj(d.rates)) for(const c of CURS.slice(1)){
+    const x = d.rates[c];
+    if(isObj(x) && numOrNull(x.v) > 0) out.rates[c] = {v: Number(x.v), at: isDate(x.at) ? x.at : null};
+  }
+  return out;
+}
+// a line in TL; null when it is in a currency with no rate yet
+const lineTL = l => l.amount == null ? 0 : l.cur === "TRY" ? l.amount
+  : S.banka.rates[l.cur] ? Math.round(l.amount * S.banka.rates[l.cur].v * 100) / 100 : null;
+function bankaTotals(banks){
+  const t = {all:0, serbest:0, bloke:0, yatirim:0, fx:{}, noRate:new Set()};
+  for(const b of banks) for(const l of b.lines){
+    if(l.cur !== "TRY" && l.amount != null) t.fx[l.cur] = (t.fx[l.cur] || 0) + l.amount;
+    const v = lineTL(l);
+    if(v == null){ t.noRate.add(l.cur); continue; }
+    t.all += v; t[l.kind] += v;
+  }
+  return t;
+}
+const bkCurs = () => CURS.slice(1).filter(c => S.banka.banks.some(b => b.lines.some(l => l.cur === c)));
+// the eye button: amounts show as ••• while someone is looking over your shoulder (kept on this phone only)
+let bkHide = (() => { try { return localStorage.getItem("odemeler.bgizle") === "1"; } catch(e){ return false; } })();
+const bm = n => bkHide ? "•••" : tl(n);
+const curTxt = (n, c) => bkHide ? "•••" : tl(n) + (c === "TRY" ? "" : " " + c);
+function updLabel(at, what = "Güncellendi"){
+  if(!at) return "Henüz girilmedi";
+  const d = daysBetween(at, iso(todayDate()));
+  return d <= 0 ? `${what}: bugün` : d === 1 ? `${what}: dün` : `${what}: ${d} gün önce`;
+}
+function viewBanka(){
+  const B = S.banka;
+  if(!B.banks.length) return `<div class="state"><h2>Henüz banka yok</h2>Bankalardaki serbest bakiyeyi, POS blokelerini ve fon, bono gibi yatırımları ekleyin; hepsinin toplamı burada görünür.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="bk-new">Banka ekle</button></div></div>`;
+  const T = bankaTotals(B.banks), fx = Object.keys(T.fx), used = bkCurs();
+  let h = `<div class="hero">
+    <div class="row1"><span class="lbl">Toplam${used.length ? " · TL karşılığı" : ""}</span><button class="eye" type="button" data-act="bk-hide" aria-pressed="${bkHide}" aria-label="${bkHide ? "Tutarları göster" : "Tutarları gizle"}">${bkHide ? ICON.eyeOff : ICON.eye}</button></div>
+    <div class="big num">${bm(T.all)}</div>
+    <div class="row2 num">${BK_KINDS.map(([k, l]) => `<span>${l} <b>${bm(T[k])}</b></span>`).join("")}</div>
+    ${fx.length ? `<div class="row2 num"><span>${fx.map(c => curTxt(T.fx[c], c)).join(" · ")}</span></div>` : ""}
+    ${T.noRate.size ? `<button class="hero-note" type="button" data-act="bk-rates">${[...T.noRate].join(", ")} kuru girilmedi, toplama katılmadı · <b>Kur gir</b></button>` : ""}
+  </div>`;
+  if(used.length){
+    const ats = used.map(c => B.rates[c] && B.rates[c].at).filter(Boolean).sort();
+    h += `<button class="icard bkrates" type="button" data-act="bk-rates"><span class="grow"><b>Kurlar</b> · <span class="num">${used.map(c => `${c} ${B.rates[c] ? tl(B.rates[c].v) : "—"}`).join(" · ")}</span></span><small>${ats.length ? esc(updLabel(ats[0], "").replace(/^: /, "")) : ""}</small></button>`;
+  }
+  h += `<div class="icards" style="margin-top:12px">` + B.banks.map(b => `
+    <article class="icard bkcard">
+      <button class="bkmain" type="button" data-act="bk-amt" data-id="${esc(b.id)}">
+        <div class="bkhead"><h3>${esc(b.name)}</h3><b class="num">${bm(bankaTotals([b]).all)}</b></div>
+        ${b.lines.map(l => {
+          const v = lineTL(l);
+          return `<div class="bkline"><span class="grow">${esc(l.label || kindLbl(l.kind))}<span class="tag" style="--h:${BK_HUE[l.kind]}">${kindLbl(l.kind)}</span></span>
+            <span class="num">${l.amount == null ? "—" : curTxt(l.amount, l.cur)}${l.cur !== "TRY" && l.amount != null && v != null && !bkHide ? `<small>≈ ${tl(v)}</small>` : ""}</span></div>`;
+        }).join("")}
+        <div class="bkupd">${esc(updLabel(b.at))}</div>
+      </button>
+    </article>`).join("") + `</div>`;
+  return h;
+}
+// Tap a bank: its figures, each saved as soon as it is typed (like this month's amount on a payment).
+function openBankAmounts(id){
+  const b = S.banka.banks.find(x => x.id === id); if(!b) return;
+  openSheet(`
+    <h3>${esc(b.name)}</h3>
+    <p class="lead" id="bkUpd">${esc(updLabel(b.at))}</p>
+    ${b.lines.map(l => `<div class="field"><label for="bkA-${esc(l.id)}">${esc(l.label || kindLbl(l.kind))} <small class="opt">${kindLbl(l.kind)}${l.cur !== "TRY" ? " · " + l.cur : ""}</small><span class="saved" data-saved="${esc(l.id)}" role="status" aria-label="Kaydedildi" hidden>✓</span></label><input id="bkA-${esc(l.id)}" data-line="${esc(l.id)}" data-money inputmode="decimal" placeholder="0,00" value="${esc(amountInput(l.amount))}"></div>`).join("")}
+    ${b.lines.length ? "" : `<p class="lead">Bu bankada satır yok; düzenleyerek ekleyin.</p>`}
+    <p class="err" id="bkErr"></p>
+    <div class="btns">
+      <button class="btn primary" type="button" id="bkDone">Tamam</button>
+      <button class="btn ghost" type="button" id="bkEdit">Bankayı düzenle</button>
+    </div>`, sh => {
+    const err = sh.querySelector("#bkErr");
+    sh.querySelectorAll("input[data-line]").forEach(inp => inp.addEventListener("change", () => {
+      const raw = inp.value.trim(), v = raw ? parseAmount(raw) : null;
+      if(Number.isNaN(v)){ err.textContent = "Tutarı rakamla yazın, örneğin 12.500,00."; return; }
+      err.textContent = "";
+      const before = S.banka, lid = inp.dataset.line;
+      S.banka = {...before, banks: before.banks.map(x => x.id !== id ? x : {...x, at: iso(todayDate()), lines: x.lines.map(l => l.id === lid ? {...l, amount: v} : l)})};
+      if(!persist()){ S.banka = before; err.textContent = dbErr(); return; }
+      const m = [...sh.querySelectorAll("[data-saved]")].find(e => e.dataset.saved === lid);
+      if(m){ m.hidden = false; clearTimeout(m._t); m._t = setTimeout(() => { m.hidden = true; }, 2500); }
+      sh.querySelector("#bkUpd").textContent = updLabel(iso(todayDate()));
+      render();
+    }));
+    sh.querySelector("#bkDone").onclick = closeSheet;
+    sh.querySelector("#bkEdit").onclick = () => openBankEditor(id);
+  });
+}
+// Bank name and its lines: what each line is called, free / blocked / invested, and its currency.
+function openBankEditor(id){
+  const b = id ? S.banka.banks.find(x => x.id === id) : null;
+  if(id && !b) return;
+  let lines = b ? b.lines.map(l => ({...l}))
+    : [{label:"Vadesiz hesap", kind:"serbest"}, {label:"POS blokesi", kind:"bloke"}, {label:"Fon", kind:"yatirim"}].map(l => ({...l, id: newId(), cur:"TRY", amount:null}));
+  const idx = b ? S.banka.banks.indexOf(b) : -1;
+  const rowHTML_ = (l, i) => `<div class="bkrow" data-i="${i}">
+      <div class="r1"><input data-f="label" value="${esc(l.label)}" placeholder="Satır adı, örn. Vadesiz hesap" aria-label="Satır adı" autocomplete="off">
+        <button class="ib" type="button" data-rm="${i}" aria-label="Satırı sil">×</button></div>
+      <div class="r2"><select data-f="kind" aria-label="Tür">${BK_KINDS.map(([k, t]) => `<option value="${k}" ${l.kind === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <select data-f="cur" aria-label="Para birimi">${CURS.map(c => `<option value="${c}" ${l.cur === c ? "selected" : ""}>${c === "TRY" ? "TL" : c}</option>`).join("")}</select>
+        ${i ? `<button class="ib" type="button" data-up="${i}" aria-label="Yukarı taşı">↑</button>` : ""}</div>
+    </div>`;
+  openSheet(`
+    <h3>${b ? "Bankayı düzenle" : "Banka ekle"}</h3>
+    <div class="field"><label for="bkName">Banka adı</label><input id="bkName" value="${esc(b ? b.name : "")}" placeholder="Örn. Ziraat Bankası" autocomplete="off" ${b ? "" : "autofocus"}></div>
+    <div class="field"><label>Satırlar</label><div id="bkLines"></div>
+      <button class="btn wide" type="button" id="bkAdd">Satır ekle</button></div>
+    <p class="err" id="bkErr"></p>
+    <div class="btns">
+      <button class="btn primary" type="button" id="bkSave">Kaydet</button>
+      ${idx > 0 ? `<button class="btn ghost" type="button" id="bkTop">Listede yukarı taşı</button>` : ""}
+      ${b ? `<button class="btn danger" type="button" id="bkDel">Bankayı sil</button>` : ""}
+      <button class="btn ghost" type="button" id="bkCancel">Vazgeç</button>
+    </div>`, sh => {
+    const box = sh.querySelector("#bkLines"), err = sh.querySelector("#bkErr");
+    const sync = () => box.querySelectorAll(".bkrow").forEach(row => {
+      const l = lines[Number(row.dataset.i)];
+      row.querySelectorAll("[data-f]").forEach(f => { l[f.dataset.f] = f.dataset.f === "label" ? f.value.trim() : f.value; });
+    });
+    const draw = () => { box.innerHTML = lines.map(rowHTML_).join(""); };
+    draw();
+    box.onclick = e => {
+      const rm = e.target.closest("[data-rm]"), up = e.target.closest("[data-up]");
+      if(!rm && !up) return;
+      sync();
+      if(rm) lines.splice(Number(rm.dataset.rm), 1);
+      else { const i = Number(up.dataset.up); [lines[i-1], lines[i]] = [lines[i], lines[i-1]]; }
+      draw();
+    };
+    sh.querySelector("#bkAdd").onclick = () => {
+      sync(); lines.push({id: newId(), label:"", kind:"serbest", cur:"TRY", amount:null}); draw();
+      const last = box.querySelector(".bkrow:last-child input"); if(last) last.focus();
+    };
+    const store = banks => { const before = S.banka; S.banka = {...S.banka, banks}; if(!persist()){ S.banka = before; err.textContent = dbErr(); return false; } return true; };
+    sh.querySelector("#bkCancel").onclick = closeSheet;
+    const top = sh.querySelector("#bkTop");
+    if(top) top.onclick = () => {
+      const banks = S.banka.banks.slice(), i = banks.findIndex(x => x.id === id);
+      if(i > 0){ [banks[i-1], banks[i]] = [banks[i], banks[i-1]]; if(!store(banks)) return; }
+      closeSheet(); render();
+    };
+    const del = sh.querySelector("#bkDel");
+    if(del) del.onclick = () => {
+      if(del.dataset.confirm !== "1"){ del.dataset.confirm = "1"; del.textContent = "Silmek için tekrar dokunun"; return; }
+      const at = S.banka.banks.findIndex(x => x.id === id);
+      if(!store(S.banka.banks.filter(x => x.id !== id))) return;
+      closeSheet(); render();
+      toast(`${b.name} silindi`, "Geri al", () => { const banks = S.banka.banks.slice(); banks.splice(at, 0, b); S.banka = {...S.banka, banks}; persist(); render(); });
+    };
+    sh.querySelector("#bkSave").onclick = () => {
+      sync();
+      const name = sh.querySelector("#bkName").value.trim();
+      if(!name){ err.textContent = "Bankanın adını yazın."; return; }
+      if(S.banka.banks.some(x => x.id !== id && x.name.toLocaleLowerCase("tr") === name.toLocaleLowerCase("tr"))){ err.textContent = "Bu adla bir banka zaten var."; return; }
+      const clean = lines.map(l => ({...l, label: l.label || kindLbl(l.kind)}));
+      const nb = {id: b ? b.id : newId(), name, at: b ? b.at : null, lines: clean};
+      if(!store(b ? S.banka.banks.map(x => x.id === id ? nb : x) : [...S.banka.banks, nb])) return;
+      if(b) closeSheet(); else openBankAmounts(nb.id);  // a new bank goes straight on to its figures
+      render(); toast(b ? "Kaydedildi" : `${name} eklendi`);
+    };
+  });
+}
+// Rates for the foreign currencies in use, typed in by hand; each saved as soon as it is typed.
+function openRates(){
+  const used = bkCurs();
+  openSheet(`
+    <h3>Kurlar</h3>
+    <p class="lead">1 birimin TL karşılığı. Döviz tutarları toplama bu kurla katılır.</p>
+    ${used.length ? used.map(c => { const x = S.banka.rates[c]; return `<div class="field"><label for="rt-${c}">${c} <small class="opt">${x ? esc(updLabel(x.at)) : "girilmedi"}</small><span class="saved" data-saved="${c}" role="status" aria-label="Kaydedildi" hidden>✓</span></label><input id="rt-${c}" data-cur="${c}" data-money inputmode="decimal" placeholder="Örn. 34,50" value="${esc(x ? amountInput(x.v) : "")}"></div>`; }).join("")
+      : `<p class="lead">Döviz satırı yok. Bir bankanın satırında para birimini USD, EUR ya da GBP seçince burada kuru girersiniz.</p>`}
+    <p class="err" id="rtErr"></p>
+    <div class="btns"><button class="btn primary" type="button" id="rtDone">Tamam</button></div>`, sh => {
+    const err = sh.querySelector("#rtErr");
+    sh.querySelectorAll("input[data-cur]").forEach(inp => inp.addEventListener("change", () => {
+      const raw = inp.value.trim(), v = raw ? parseAmount(raw) : null, c = inp.dataset.cur;
+      if(Number.isNaN(v) || v === 0){ err.textContent = "Kuru rakamla yazın, örneğin 34,50."; return; }
+      err.textContent = "";
+      const before = S.banka, rates = {...before.rates};
+      if(v == null) delete rates[c]; else rates[c] = {v, at: iso(todayDate())};
+      S.banka = {...before, rates};
+      if(!persist()){ S.banka = before; err.textContent = dbErr(); return; }
+      const m = sh.querySelector(`[data-saved="${c}"]`);
+      if(m){ m.hidden = false; clearTimeout(m._t); m._t = setTimeout(() => { m.hidden = true; }, 2500); }
+      render();
+    }));
+    sh.querySelector("#rtDone").onclick = closeSheet;
+  });
+}
+
 function backupNag(){
   if(S.tab !== "ajanda") return "";
   const lb = S.lastBackup ? new Date(S.lastBackup) : null;
@@ -1966,6 +2195,10 @@ document.addEventListener("click", e => {
   else if(act === "agg-edit") openAggEdit(el.dataset.id);
   else if(act === "agg-k"){ S.aggK = el.dataset.k; S.aggAll = false; render(); }
   else if(act === "agg-all"){ S.aggAll = true; render(); }
+  else if(act === "bk-new") openBankEditor(null);
+  else if(act === "bk-amt") openBankAmounts(el.dataset.id);
+  else if(act === "bk-rates") openRates();
+  else if(act === "bk-hide"){ bkHide = !bkHide; try { localStorage.setItem("odemeler.bgizle", bkHide ? "1" : "0"); } catch(e){} render(); }
   else if(act === "co-edit") openCompanyEditor();
   else if(act === "br-new") openBranchEditor(null);
   else if(act === "br-edit") openBranchEditor(el.dataset.id);
@@ -1995,7 +2228,7 @@ document.addEventListener("input", e => {
   if(e.target.id === "q"){ S.q = e.target.value; render(); }
   if(e.target.id === "iq"){ S.iq = e.target.value; render(); }
 });
-$("#fab").onclick = () => S.failed ? toast("Önce kayıtlı verileri yedekten geri yükleyin.") : S.tab === "bilgiler" ? (S.bseg === "genel" ? openGeneralEditor(null) : S.bseg === "kart" ? (V.key ? openCardEditor(null) : toast("Önce kartların kilidini açın.")) : S.bseg === "agg" ? openAggImport() : openBranchEditor(null)) : openEditor(null);
+$("#fab").onclick = () => S.failed ? toast("Önce kayıtlı verileri yedekten geri yükleyin.") : S.tab === "bilgiler" ? (S.bseg === "genel" ? openGeneralEditor(null) : S.bseg === "kart" ? (V.key ? openCardEditor(null) : toast("Önce kartların kilidini açın.")) : S.bseg === "agg" ? openAggImport() : S.bseg === "banka" ? openBankEditor(null) : openBranchEditor(null)) : openEditor(null);
 $("#menuBtn").onclick = openMenu;
 
 function setTab(tab){
@@ -2480,7 +2713,7 @@ function openCats(){
 }
 
 function backupData(){
-  return {app:"odeme-takvimi", version:1, schema:SCHEMA, exported:new Date().toISOString(), items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg};
+  return {app:"odeme-takvimi", version:1, schema:SCHEMA, exported:new Date().toISOString(), items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, banka:S.banka};
 }
 function markBackedUp(){ if(S.failed) return; S.lastBackup = new Date().toISOString(); persist(); render(); }
 // While saved data cannot be read, "backup" hands out that unreadable text untouched, so it can still be rescued.
@@ -2573,12 +2806,14 @@ function openMenu(){
       const items = data.items.filter(i => i && i.id && i.name);
       const replacesSube = isObj(data.sube) && S.sube.branches.length;
       const replacesAgg = Array.isArray(data.agg) && S.agg.length;
-      if((S.items.length || replacesSube || replacesAgg) && imp.dataset.confirm !== "1"){
+      const replacesBanka = isObj(data.banka) && S.banka.banks.length;
+      if((S.items.length || replacesSube || replacesAgg || replacesBanka) && imp.dataset.confirm !== "1"){
         imp.dataset.confirm = "1";
         const parts = [];
         if(S.items.length) parts.push(`mevcut ${S.items.length} kalemin yerine ${items.length} kalem`);
         if(replacesSube) parts.push(`${S.sube.branches.length} şubenin yerine ${cleanSube(data.sube).branches.length} şube`);
         if(replacesAgg) parts.push(`${S.agg.length} Aggregator satırının yerine ${cleanAgg(data.agg).length} satır`);
+        if(replacesBanka) parts.push(`${S.banka.banks.length} bankanın yerine ${cleanBanka(data.banka).banks.length} banka`);
         imp.textContent = `${parts.join(" ve ")} yüklensin mi? Onaylamak için tekrar dokunun`.replace(/^./, c => c.toLocaleUpperCase("tr"));
         return;
       }
@@ -2595,10 +2830,11 @@ function openMenu(){
         S.sube = sube;
       }
       if(Array.isArray(data.texts)) S.sube = {...S.sube, general: mergeGeneral(S.sube.general, data.texts)};
-      const prevVault = S.vault, prevAgg = S.agg;
+      const prevVault = S.vault, prevAgg = S.agg, prevBanka = S.banka;
       if(isObj(data.vault)){ S.vault = cleanVault(data.vault); lockVault(); }  // cards open with the PIN they were saved under
       if(Array.isArray(data.agg)) S.agg = cleanAgg(data.agg);  // a backup from before Aggregator keeps the current list
-      if(!persist()){ S.items = prev.items; S.months = prev.months; S.cats = prev.cats; S.infos = prevInfos; S.sube = prevSube; S.vault = prevVault; S.agg = prevAgg; S.failed = prevFailed; msg.textContent = dbErr(); return; }
+      if(isObj(data.banka)) S.banka = cleanBanka(data.banka);  // likewise for the banks
+      if(!persist()){ S.items = prev.items; S.months = prev.months; S.cats = prev.cats; S.infos = prevInfos; S.sube = prevSube; S.vault = prevVault; S.agg = prevAgg; S.banka = prevBanka; S.failed = prevFailed; msg.textContent = dbErr(); return; }
       S.badRaw = null;
       closeSheet(); render(); toast(`${mig.items.length} kalem yedekten yüklendi`);
     };
