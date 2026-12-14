@@ -239,6 +239,19 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .copyamt{margin-left:8px;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:800;color:var(--accent);vertical-align:1px}
 .hero-note b{color:var(--hero-fill)}
 .btn.wide{width:100%;margin-top:12px}
+/* app lock: while locked (or covered in the background) nothing of the app shows */
+body.locked .app,body.locked .fab,body.locked nav.tabs,body.locked .overlay,body.locked .toast,
+body.cover .app,body.cover .fab,body.cover nav.tabs,body.cover .overlay,body.cover .toast{visibility:hidden}
+body.cover{background:var(--hero)}
+#lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 16px calc(env(safe-area-inset-bottom) + 24px)}
+#lock .lk{width:100%;max-width:360px;text-align:center}
+#lock .lkic{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+#lock .lkic svg{width:38px;height:38px}
+#lock h2{font-family:var(--font-display);font-size:22px;margin:0 0 18px}
+#lock .lkpin{display:flex;gap:8px;margin-top:12px}
+#lock .lkpin input{flex:1;min-width:0;height:52px;border:1px solid var(--line);border-radius:14px;background:var(--surface);font-size:22px;letter-spacing:.3em;text-align:center}
+#lock .err{margin-top:12px}
+#lock .lkpin[hidden],#lock [hidden]{display:none}
 .item.renew .amt small{color:var(--accent);font-weight:700}
 .amt-row{display:grid;grid-template-columns:1fr 132px;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .amt-row:first-child{border-top:0}
@@ -422,7 +435,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 30;
+const APP_VERSION = 31;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -2806,7 +2819,8 @@ function openMenu(){
       <button class="btn ${canShare?"":"primary"}" type="button" id="dl">${S.failed ? "Ham veriyi indir" : "Yedek dosyasını indir"}</button>
       <button class="btn ghost" type="button" id="copy">${S.failed ? "Ham veriyi" : "Yedeği"} panoya kopyala</button>
     </div>
-    <div class="btns" style="margin-top:14px"><button class="btn" type="button" id="toCats">Kategorileri düzenle</button></div>
+    <div class="btns" style="margin-top:14px"><button class="btn" type="button" id="toCats">Kategorileri düzenle</button>
+      <button class="btn" type="button" id="toLock">Parmak izi kilidi · ${lockCfg() ? "Açık" : "Kapalı"}</button></div>
     <div class="field" style="margin-top:18px"><label for="impFile">Yedekten geri yükle</label><input id="impFile" type="file" accept=".json,.txt,application/json,text/plain"></div>
     <div class="field"><label for="impTxt">veya yedek metnini yapıştırın</label>
       <textarea id="impTxt" placeholder="Eski uygulamadaki ⋯ > Yedeği panoya kopyala ile aldığınız metin"></textarea></div>
@@ -2820,6 +2834,7 @@ function openMenu(){
     const msg = sh.querySelector("#mErr");
     sh.querySelector("#close").onclick = closeSheet;
     sh.querySelector("#toCats").onclick = openCats;
+    sh.querySelector("#toLock").onclick = openLockSettings;
     const share = sh.querySelector("#share");
     if(share) share.onclick = async () => {
       try { await navigator.share({files:[backupFile("txt")]}); markBackedUp(); closeSheet(); toast("Yedek gönderildi"); }
@@ -2910,8 +2925,169 @@ function openMenu(){
 }
 
 /* ---------- boot ---------- */
+/* ---------- app lock: fingerprint, with a 6-digit backup PIN ----------
+   Asks on every start and after more than 3 minutes in the background. The fingerprint check is the phone's own
+   (a WebAuthn credential bound to this phone; no server). It is a door, not encryption: the data stays as it is.
+   The setting lives in its own key, so restoring a backup never changes or drops it. */
+const LOCK_KEY = "odemeler.kilit";
+const LK = {fails: 0, until: 0, hiddenAt: 0, busy: false};
+const FP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3a8 8 0 0 1-1.2 4.2"/><path d="M8.5 8.8A4 4 0 0 1 16 11v1.5"/><path d="M8 12v1a11 11 0 0 1-.9 4.3"/><path d="M16 15.5a15 15 0 0 1-.8 3.5"/><path d="M5.3 9.5A7 7 0 0 1 19 11v1"/><path d="M4.5 13.5h.01"/><path d="M19 15.2V15"/></svg>';
+function lockCfg(){
+  try {
+    const c = JSON.parse(localStorage.getItem(LOCK_KEY) || "null");
+    return isObj(c) && typeof c.cred === "string" && isObj(c.pin) && typeof c.pin.hash === "string" ? c : null;
+  } catch(e){ return null; }
+}
+function saveLockCfg(c){
+  try { if(c) localStorage.setItem(LOCK_KEY, JSON.stringify(c)); else localStorage.removeItem(LOCK_KEY); return true; }
+  catch(e){ return false; }
+}
+async function pinHash(pin, salt, iter){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({name: "PBKDF2", salt, iterations: iter, hash: "SHA-256"}, base, 256));
+}
+async function bioAvailable(){
+  try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+  catch(e){ return false; }
+}
+async function bioRegister(){
+  const cred = await navigator.credentials.create({publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rp: {name: "Ödemeler"},
+    user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "odemeler", displayName: "Ödemeler"},
+    pubKeyCredParams: [{type: "public-key", alg: -7}, {type: "public-key", alg: -257}],
+    authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"},
+    timeout: 60000, attestation: "none"
+  }});
+  return b64(cred.rawId);
+}
+// true only if the phone confirmed the user (fingerprint, or its screen lock) with this app's credential
+async function bioCheck(credId){
+  const a = await navigator.credentials.get({publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    allowCredentials: [{type: "public-key", id: unb64(credId), transports: ["internal"]}],
+    userVerification: "required", timeout: 60000
+  }});
+  const flags = new Uint8Array(a.response.authenticatorData)[32];
+  return b64(a.rawId) === credId && !!(flags & 0x04);
+}
+const bioErr = e => e && e.name === "NotAllowedError" ? "Parmak izi onaylanmadı ya da iptal edildi." : `Parmak izi kullanılamadı (${e && e.name || "hata"}).`;
+function unlockApp(){
+  const el = $("#lock"); if(el) el.remove();
+  document.body.classList.remove("locked", "cover");
+}
+function lockApp(){
+  const c = lockCfg(); if(!c){ unlockApp(); return; }
+  document.body.classList.add("locked"); document.body.classList.remove("cover");
+  if(document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  if(!$("#lock")){
+    const el = document.createElement("div");
+    el.id = "lock"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Uygulama kilitli");
+    el.innerHTML = `<div class="lk">
+      <div class="lkic">${FP_ICON}</div>
+      <h2>Ödemeler kilitli</h2>
+      <button class="btn primary wide" type="button" id="lkBio">Parmak iziyle aç</button>
+      <button class="btn ghost wide" type="button" id="lkPinBtn">Yedek PIN ile aç</button>
+      <div class="lkpin" id="lkPin" hidden><input id="lkPinIn" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••" aria-label="Yedek PIN"><button class="btn primary" type="button" id="lkPinGo">Aç</button></div>
+      <p class="err" id="lkErr" role="alert"></p>
+    </div>`;
+    document.body.appendChild(el);
+    const err = el.querySelector("#lkErr"), inp = el.querySelector("#lkPinIn");
+    el.querySelector("#lkBio").onclick = () => tryBio();
+    el.querySelector("#lkPinBtn").onclick = () => { el.querySelector("#lkPin").hidden = false; el.querySelector("#lkPinBtn").hidden = true; inp.focus(); };
+    const go = async () => {
+      const pin = inp.value;
+      if(Date.now() < LK.until){ err.textContent = `Çok fazla yanlış deneme. ${Math.ceil((LK.until - Date.now()) / 1000)} saniye bekleyin.`; return; }
+      if(!/^\d{6}$/.test(pin)){ err.textContent = "6 haneli PIN'i yazın."; return; }
+      const cfg = lockCfg(); if(!cfg){ unlockApp(); return; }
+      const ok = await pinHash(pin, unb64(cfg.pin.salt), cfg.pin.iter) === cfg.pin.hash;
+      if(ok){ LK.fails = 0; unlockApp(); return; }
+      inp.value = ""; LK.fails++;
+      if(LK.fails >= 5){ LK.fails = 0; LK.until = Date.now() + 30000; err.textContent = "Çok fazla yanlış deneme. 30 saniye bekleyin."; }
+      else err.textContent = "PIN yanlış.";
+    };
+    el.querySelector("#lkPinGo").onclick = go;
+    inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); if(inp.value.length === 6) go(); });
+    inp.addEventListener("keydown", e => { if(e.key === "Enter") go(); });
+  }
+  tryBio();
+}
+async function tryBio(){
+  const c = lockCfg(), err = $("#lkErr");
+  if(!c){ unlockApp(); return; }
+  if(LK.busy) return;
+  LK.busy = true;
+  try { if(await bioCheck(c.cred)){ unlockApp(); return; } if(err) err.textContent = "Parmak izi doğrulanamadı."; }
+  catch(e){ if(err) err.textContent = bioErr(e) + " Yedek PIN ile açabilirsiniz."; }
+  finally { LK.busy = false; }
+}
+document.addEventListener("visibilitychange", () => {
+  if(!lockCfg()) return;
+  if(document.hidden){ LK.hiddenAt = Date.now(); if(!document.body.classList.contains("locked")) document.body.classList.add("cover"); return; }
+  if(document.body.classList.contains("locked")) return;
+  if(Date.now() - LK.hiddenAt > LOCK_MS) lockApp(); else document.body.classList.remove("cover");
+});
+function openLockSettings(){
+  const c = lockCfg();
+  openSheet(c ? `
+    <h3>Parmak izi kilidi</h3>
+    <p class="lead">Açık. Uygulama açılırken ve 3 dakikadan uzun arka planda kaldıktan sonra parmak izi sorar; parmak izi çalışmazsa yedek PIN ile açılır.</p>
+    <p class="err" id="lsErr"></p>
+    <div class="btns">
+      <button class="btn" type="button" id="lsRe">Parmak izini yeniden kaydet</button>
+      <button class="btn danger" type="button" id="lsOff">Kilidi kapat</button>
+      <button class="btn ghost" type="button" id="lsClose">Kapat</button>
+    </div>` : `
+    <h3>Parmak izi kilidi</h3>
+    <p class="lead">Uygulama açılırken ve 3 dakikadan uzun arka planda kaldıktan sonra parmak izi sorar. Parmak izi çalışmazsa (ör. telefon değişince) yedek PIN ile açılır; PIN'i unutmayın.</p>
+    <div class="two">
+      <div class="field"><label for="lsPin">Yedek PIN</label><input id="lsPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="6 hane"></div>
+      <div class="field"><label for="lsPin2">PIN tekrar</label><input id="lsPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="6 hane"></div>
+    </div>
+    <p class="err" id="lsErr"></p>
+    <div class="btns">
+      <button class="btn primary" type="button" id="lsOn">Parmak izini kaydet ve kilidi aç</button>
+      <button class="btn ghost" type="button" id="lsClose">Vazgeç</button>
+    </div>`, sh => {
+    const err = sh.querySelector("#lsErr");
+    sh.querySelector("#lsClose").onclick = closeSheet;
+    sh.querySelectorAll("input[inputmode=numeric]").forEach(i => i.addEventListener("input", () => { i.value = i.value.replace(/\D/g, "").slice(0, 6); }));
+    const on = sh.querySelector("#lsOn");
+    if(on) on.onclick = async () => {
+      const p1 = sh.querySelector("#lsPin").value, p2 = sh.querySelector("#lsPin2").value;
+      if(!/^\d{6}$/.test(p1)){ err.textContent = "Yedek PIN 6 rakam olmalı."; return; }
+      if(p1 !== p2){ err.textContent = "İki PIN aynı değil."; return; }
+      if(/^(\d)\1{5}$/.test(p1) || "0123456789".includes(p1) || "9876543210".includes(p1)){ err.textContent = "Daha zor tahmin edilen bir PIN seçin."; return; }
+      if(!(await bioAvailable())){ err.textContent = "Bu telefonda parmak izi ya da ekran kilidi kullanılamıyor. Telefonun ayarlarından parmak izi tanımlayıp tekrar deneyin."; return; }
+      on.disabled = true;
+      try {
+        const cred = await bioRegister();
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const cfg = {v: 1, cred, pin: {salt: b64(salt), iter: VAULT_ITER, hash: await pinHash(p1, salt, VAULT_ITER)}};
+        if(!saveLockCfg(cfg)){ err.textContent = dbErr(); return; }
+        closeSheet(); toast("Parmak izi kilidi açıldı");
+      } catch(e){ err.textContent = bioErr(e); }
+      finally { on.disabled = false; }
+    };
+    const re = sh.querySelector("#lsRe");
+    if(re) re.onclick = async () => {
+      try {
+        const cred = await bioRegister();
+        if(!saveLockCfg({...lockCfg(), cred})){ err.textContent = dbErr(); return; }
+        closeSheet(); toast("Parmak izi yeniden kaydedildi");
+      } catch(e){ err.textContent = bioErr(e); }
+    };
+    const off = sh.querySelector("#lsOff");
+    if(off) off.onclick = () => {
+      if(off.dataset.confirm !== "1"){ off.dataset.confirm = "1"; off.textContent = "Kapatmak için tekrar dokunun"; return; }
+      saveLockCfg(null); document.body.classList.remove("cover"); closeSheet(); toast("Parmak izi kilidi kapatıldı");
+    };
+  });
+}
+
 function boot(){
   $("#today").textContent = fmtHead.format(todayDate());
+  if(lockCfg()) lockApp();
   const h = location.hash.slice(1);
   if(["ajanda","ay","kalemler","bilgiler"].includes(h)) S.tab = h;
   load();
