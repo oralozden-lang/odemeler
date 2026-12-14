@@ -435,7 +435,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 31;
+const APP_VERSION = 32;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1901,7 +1901,10 @@ function bkYield(){
   if(!tl_.length) return null;
   const base = tl_.reduce((a, l) => a + (l.amount || 0), 0), y = S.banka.yield;
   const day = y ? Math.round(base * y.rate / 100 / 365 * (1 - y.stopaj / 100) * 100) / 100 : null;
-  return {base, day, month: day == null ? null : Math.round(day * 30 * 100) / 100};
+  // nights left until the month's last day (on the 16th of a 31-day month: 15)
+  const t = todayDate(), left = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate() - t.getDate();
+  const r2 = n => day == null ? null : Math.round(day * n * 100) / 100;
+  return {base, day, month: r2(30), left, toEnd: r2(left)};
 }
 const bkCurs = () => CURS.slice(1).filter(c => S.banka.banks.some(b => b.lines.some(l => l.cur === c)));
 // the eye button: amounts show as ••• while someone is looking over your shoulder (kept on this phone only)
@@ -1931,7 +1934,7 @@ function viewBanka(){
     <div class="bkdl num">${dl}</div>
     ${(() => { const y = bkYield(); if(!y) return "";
       return y.day == null ? `<button class="hero-note" type="button" data-act="bk-yield">Günlük getiriyi görmek için <b>faiz oranı gir</b></button>`
-        : `<button class="bkyield num" type="button" data-act="bk-yield" aria-label="Getiri oranları">Günlük net getiri <b>≈ ${bm(y.day)}</b><span>Aylık ≈ ${bm(y.month)}</span></button>`; })()}
+        : `<button class="bkyield num" type="button" data-act="bk-yield" aria-label="Getiri oranları">Günlük net getiri <b>≈ ${bm(y.day)}</b><span>Aylık ≈ ${bm(y.month)}</span>${y.left ? `<span>Ay sonuna ${y.left} gün ≈ ${bm(y.toEnd)}</span>` : ""}</button>`; })()}
     ${T.noRate.size ? `<button class="hero-note" type="button" data-act="bk-rates">${[...T.noRate].join(", ")} kuru girilmedi, toplama katılmadı · <b>Kur gir</b></button>` : ""}
   </div>`;
   if(used.length){
