@@ -357,6 +357,19 @@ body.selecting .fab{display:none}
 .pres.good h4{color:var(--ok)}
 .pres.bad h4{color:var(--late)}
 .pres p{margin:0;font-size:13px;color:var(--muted)}
+.pyield{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
+.pyhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--muted)}
+.pyhead .btn{flex:none;padding:6px 12px;min-height:44px;font-size:13px}
+.pyline{margin:0;font-size:13px;color:var(--muted)}
+.pyline b{color:var(--ink)}
+.pyb{display:flex;gap:6px;align-items:center;margin:4px 0}
+.pyb[hidden]{display:none}
+.pyb label{flex:1;font-size:13px;color:var(--muted)}
+.pyb input{width:72px;min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px;text-align:right}
+.pyb .ib{flex:none;width:40px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;color:var(--muted)}
+.pycmp td{color:var(--muted)}
+.pycmp tr.best td{color:var(--ink);font-weight:700}
+.pyline.diff{margin-top:6px}
 .pdump{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .pdump th,.pdump td{padding:6px 4px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
 .pdump th{font-size:11.5px;color:var(--muted)}
@@ -458,7 +471,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 34;
+const APP_VERSION = 35;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1932,11 +1945,17 @@ function bankaTotals(banks){
 }
 // Rough daily return of the TL investments: one annual rate and one withholding rate for all of them.
 // Foreign-currency investments stay out: a TL rate on a dollar fund would be far off.
+// Net simple-interest return on an amount: the daily figure is rounded first and the 30-day one is 30 of those,
+// so the Peşin window and the Banka band give the same numbers for the same amount.
+function netYield(base, rate, stop){
+  const net = rate * (1 - stop / 100), day = Math.round(base * net / 100 / 365 * 100) / 100;
+  return {net, day, d30: Math.round(day * 30 * 100) / 100};
+}
 function bkYield(){
   const tl_ = S.banka.banks.flatMap(b => b.lines).filter(l => l.kind === "yatirim" && l.cur === "TRY");
   if(!tl_.length) return null;
   const base = tl_.reduce((a, l) => a + (l.amount || 0), 0), y = S.banka.yield;
-  const day = y ? Math.round(base * y.rate / 100 / 365 * (1 - y.stopaj / 100) * 100) / 100 : null;
+  const day = y ? netYield(base, y.rate, y.stopaj).day : null;
   // nights left until the month's last day (on the 16th of a 31-day month: 15)
   const t = todayDate(), left = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate() - t.getDate();
   const r2 = n => day == null ? null : Math.round(day * n * 100) / 100;
@@ -2187,15 +2206,45 @@ function openPesin(keep){
     <div id="psRes"></div>
     <button class="btn ghost wide" type="button" id="psDump" style="margin-top:0" hidden>Ay ay dökümü göster</button>
     <div id="psTable"></div>
+    <div class="pyield" id="psY" hidden>
+      <div class="pyhead"><span>Bu tutarın getirisi</span><button class="btn ghost" type="button" id="psCmp"${k.cmp ? " hidden" : ""}>Kıyasla</button></div>
+      <div class="pyb" id="psB"${k.cmp ? "" : " hidden"}><label for="psR2">2. seçenek</label><input id="psR2" data-money inputmode="decimal" placeholder="Faiz" value="${esc(k.R2 || "")}" aria-label="2. seçenek yıllık faiz yüzde"><input id="psS2" data-money inputmode="decimal" placeholder="Stopaj" value="${esc(k.S2 || "")}" aria-label="2. seçenek stopaj yüzde"><button class="ib" type="button" id="psCmpX" aria-label="Kıyası kaldır">×</button></div>
+      <div id="psYres"></div>
+    </div>
     <div class="btns" style="margin-top:12px"><button class="btn primary" type="button" id="psDone">Kapat</button></div>`, sh => {
     const $s = id => sh.querySelector(id), num = id => { const v = $s(id).value.trim(); return v ? parseAmount(v) : null; };
     const int = id => { const v = parseInt($s(id).value, 10); return Number.isFinite(v) ? v : null; };
-    let showDump = !!k.dump;
+    let showDump = !!k.dump, cmp = !!k.cmp;
+    const pct = v => amountInput(Math.round(v * 100) / 100).replace(/,00$/, "");
+    // the return on the peşin amount, and with a second rate pair side by side
+    const yieldPart = (P, rate, stop) => {
+      const box = $s("#psY"), out = $s("#psYres");
+      const ok = P > 0 && rate > 0 && !Number.isNaN(stop) && stop < 100;
+      box.hidden = !ok; if(!ok){ out.innerHTML = ""; return false; }
+      $s("#psCmp").hidden = cmp; $s("#psB").hidden = !cmp;
+      const a = netYield(P, rate, stop), r2 = num("#psR2"), s2 = num("#psS2") ?? 0;
+      const okB = cmp && r2 > 0 && !Number.isNaN(s2) && s2 < 100;
+      if(!okB){
+        out.innerHTML = `<p class="pyline num">net %${pct(a.net)} · günlük <b>${tl(a.day)}</b> · 30 gün <b>${tl(a.d30)}</b></p>`
+          + (cmp && (Number.isNaN(r2) || Number.isNaN(s2) || s2 >= 100) ? `<p class="err">2. seçeneğin oranlarını rakamla yazın; stopaj 100'den küçük olmalı.</p>` : "");
+        return true;
+      }
+      const b = netYield(P, r2, s2), d = Math.round(Math.abs(a.d30 - b.d30) * 100) / 100;
+      const row = (r, s, x, best) => `<tr class="${best ? "best" : ""}"><td>%${pct(r)} · %${pct(s)}</td><td>%${pct(x.net)}</td><td>${tl(x.day)}</td><td>${tl(x.d30)}</td></tr>`;
+      const win = a.d30 === b.d30 ? 0 : a.d30 > b.d30 ? 1 : 2;
+      out.innerHTML = `<table class="pdump pycmp num"><thead><tr><th>Faiz · stopaj</th><th>Net</th><th>Günlük</th><th>30 gün</th></tr></thead><tbody>
+        ${row(rate, stop, a, win === 1)}${row(r2, s2, b, win === 2)}</tbody></table>
+        <p class="pyline diff num" role="status">${win ? `Fark: 30 günde <b>${tl(d)}</b> · %${pct(win === 1 ? rate : r2)} · %${pct(win === 1 ? stop : s2)} lehine` : "İkisi aynı getiriyi verir."}</p>`;
+      return true;
+    };
     const update = () => {
       const P = num("#psP"), T = num("#psT"), n = int("#psN"), g = int("#psG"), rate = num("#psR"), stop = num("#psS") ?? 0;
       const res = $s("#psRes"), tbl = $s("#psTable"), dumpBtn = $s("#psDump");
       const bad = [P, T, rate, stop].some(v => Number.isNaN(v));
+      const yShown = yieldPart(P, rate, stop);
       if(bad || !P || !T || !n || n < 1 || g == null || g < 0 || rate == null || stop >= 100){
+        // used for the return alone: no taksit asked for, so no prompt about it
+        if(!bad && yShown && !$s("#psT").value.trim() && !$s("#psN").value.trim()){ res.innerHTML = ""; tbl.innerHTML = ""; dumpBtn.hidden = true; return; }
         res.innerHTML = `<div class="pres"><p>${bad ? "Tutarları rakamla yazın." : rate == null ? "Peşin tutar, taksitli toplam, taksit sayısı ve faiz oranını girin." : "Peşin tutar, taksitli toplam ve taksit sayısını girin."}</p></div>`;
         tbl.innerHTML = ""; dumpBtn.hidden = true; return;
       }
@@ -2225,9 +2274,11 @@ function openPesin(keep){
     sh.addEventListener("change", e => { if(e.target.id === "psK") fromCard(); update(); });
     $s("#psDump").onclick = () => { showDump = !showDump; update(); };
     $s("#psDone").onclick = closeSheet;
+    $s("#psCmp").onclick = () => { cmp = true; update(); $s("#psR2").focus(); };
+    $s("#psCmpX").onclick = () => { cmp = false; $s("#psR2").value = ""; $s("#psS2").value = ""; update(); };
     $s("#psCards").onclick = () => {
       const v = id => $s(id) ? $s(id).value : "";
-      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), dump: showDump};
+      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), R2: v("#psR2"), S2: v("#psS2"), cmp, dump: showDump};
       openCardRates(() => openPesin(state));
     };
     if(k.K && $s("#psK") && cards.some(c => c.id === k.K)){ $s("#psK").value = k.K; fromCard(); }  // back from Kart oranları: its rate may have changed
