@@ -328,6 +328,8 @@ body.selecting .fab{display:none}
 .agg-prev{max-height:38vh;overflow:auto;margin:0 0 12px}
 .agg-prev .item{padding:9px 12px}
 .seg.bseg button{padding:8px 2px;flex:auto}
+.hero .hbtns{display:flex;gap:2px;margin:-12px -12px -12px 0}
+.hero .hbtns .eye{margin:0}
 .hero .eye{border:0;background:transparent;color:var(--hero-muted);width:44px;height:44px;margin:-12px -12px -12px 0;display:grid;place-items:center}
 .hero .eye svg{width:20px;height:20px}
 .bkdl{display:grid;gap:4px;font-size:13.5px;border-top:1px solid var(--hero-track);padding-top:8px}
@@ -347,6 +349,9 @@ body.selecting .fab{display:none}
 .crrow .ib{flex:none;width:40px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;color:var(--muted)}
 .crhead{display:flex;gap:6px;font-size:11.5px;font-weight:700;color:var(--muted);margin:0 0 4px}
 .crhead .cl{flex:1}.crhead .cn{width:52px;text-align:center}.crhead .cr{width:74px;text-align:right}.crhead .ib{width:40px}
+.pshead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.pshead h3{margin:0}
+.pshead .btn{flex:none;padding:8px 12px;min-height:44px;font-size:13px}
 .pres{border-radius:14px;padding:12px 14px;margin:4px 0 10px;background:var(--surface-2);border:1px solid var(--line)}
 .pres h4{margin:0 0 4px;font-size:16px}
 .pres.good h4{color:var(--ok)}
@@ -453,7 +458,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 33;
+const APP_VERSION = 34;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -461,6 +466,7 @@ const ALL = [1,2,3,4,5,6,7,8,9,10,11,12];
 const DAY = 864e5;
 
 const ICON = {
+  calc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15v2.5M8.5 18h.01M12 18h.01"/></svg>',
   eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -516,7 +522,7 @@ const fmtDay = new Intl.DateTimeFormat("tr-TR",{day:"numeric",month:"short",week
 const fmtLong = new Intl.DateTimeFormat("tr-TR",{day:"numeric",month:"long",year:"numeric"});
 const fmtHead = new Intl.DateTimeFormat("tr-TR",{day:"numeric",month:"long",weekday:"long"});
 
-function parseAmount(s){
+function parseAmount(s, dec = 2){
   s = String(s ?? "").replace(/[\s₺TLtl]/g,"");
   if(!s) return null;
   if(s.includes("-")) return NaN;  // amounts are never negative
@@ -525,9 +531,15 @@ function parseAmount(s){
   else if((s.match(/\./g)||[]).length > 1) s = s.replace(/\./g,"");
   else if(/^\d+\.\d{3}$/.test(s)) s = s.replace(".","");
   const n = Number(s);
-  return isFinite(n) ? Math.round(n*100)/100 : NaN;
+  const k = Math.pow(10, dec);
+  return isFinite(n) ? Math.round(n*k)/k : NaN;
 }
 const amountInput = n => n==null ? "" : fmtFull.format(n);
+// rates (card commission) keep up to 4 decimals: 3,9845; 15,15 stays 15,15
+const fmtRate = new Intl.NumberFormat("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:4});
+const rateInput = n => n==null ? "" : fmtRate.format(n);
+// an amount box with data-dec="4" takes four decimals instead of two
+const decOf = el => Number(el.dataset.dec) || 2;
 
 /* ---------- amount inputs format themselves while typing ---------- */
 // Thousands dots appear on their own, the keyboard's "." or "," becomes the decimal comma,
@@ -540,17 +552,17 @@ function moneyFormat(el){
   } else if(v.length === prev.length + 1 && v[pos - 1] === "."){
     v = v.slice(0, pos - 1) + "," + v.slice(pos);   // a typed dot is the decimal separator
   } else if(v.length > prev.length + 1){            // pasted: read it as an amount
-    const n = parseAmount(v);
-    if(n != null && !Number.isNaN(n)){ v = n % 1 ? fmtFull.format(n) : fmtInt.format(n); pos = v.length; }
+    const n = parseAmount(v, decOf(el));
+    if(n != null && !Number.isNaN(n)){ v = n % 1 ? (decOf(el) > 2 ? fmtRate : fmtFull).format(n) : fmtInt.format(n); pos = v.length; }
   }
   const ci = v.indexOf(",");
   const afterComma = ci >= 0 && pos > ci;
   let ip = (ci < 0 ? v : v.slice(0, ci)).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
-  const dp = ci < 0 ? null : v.slice(ci + 1).replace(/\D/g, "").slice(0, 2);
+  const dp = ci < 0 ? null : v.slice(ci + 1).replace(/\D/g, "").slice(0, decOf(el));
   if(dp !== null && ip === "") ip = "0";
   const out = ip.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (dp !== null ? "," + dp : "");
   let caret;
-  if(afterComma) caret = out.indexOf(",") + 1 + Math.min(2, v.slice(ci + 1, pos).replace(/\D/g, "").length);
+  if(afterComma) caret = out.indexOf(",") + 1 + Math.min(decOf(el), v.slice(ci + 1, pos).replace(/\D/g, "").length);
   else {
     let n = v.slice(0, pos).replace(/\D/g, "").length; caret = 0;
     while(caret < out.length && n > 0 && out[caret] !== ","){ if(/\d/.test(out[caret])) n--; caret++; }
@@ -568,7 +580,7 @@ document.addEventListener("focusin", e => {
 document.addEventListener("input", e => { if(e.target.matches && e.target.matches("input[data-money]")) moneyFormat(e.target); });
 document.addEventListener("focusout", e => {
   const el = e.target.closest && e.target.closest("input[data-money]"); if(!el || !el.value.trim()) return;
-  const n = parseAmount(el.value); if(n != null && !Number.isNaN(n)) el.value = el.dataset.prev = fmtFull.format(n);
+  const n = parseAmount(el.value, decOf(el)); if(n != null && !Number.isNaN(n)) el.value = el.dataset.prev = (decOf(el) > 2 ? fmtRate : fmtFull).format(n);
 });
 
 function relLabel(dateISO){
@@ -1953,7 +1965,7 @@ function viewBanka(){
         + `<div class="fxa"><span>${fxc.map(c => curTxt(T.fxYat[c], c)).join(" · ")}</span></div>` : "")
     + (T.bloke ? row("", "Bloke", bm(T.bloke)) : "");
   let h = `<div class="hero">
-    <div class="row1"><span class="lbl">Toplam${used.length ? " · TL karşılığı" : ""}</span><button class="eye" type="button" data-act="bk-hide" aria-pressed="${bkHide}" aria-label="${bkHide ? "Tutarları göster" : "Tutarları gizle"}">${bkHide ? ICON.eyeOff : ICON.eye}</button></div>
+    <div class="row1"><span class="lbl">Toplam${used.length ? " · TL karşılığı" : ""}</span><span class="hbtns"><button class="eye" type="button" data-act="bk-pesin" aria-label="Peşin mi taksit mi?" title="Peşin mi taksit mi?">${ICON.calc}</button><button class="eye" type="button" data-act="bk-hide" aria-pressed="${bkHide}" aria-label="${bkHide ? "Tutarları göster" : "Tutarları gizle"}">${bkHide ? ICON.eyeOff : ICON.eye}</button></span></div>
     <div class="big num">${bm(T.all)}</div>
     <div class="bkdl num">${dl}</div>
     ${(() => { const y = bkYield(); if(!y) return "";
@@ -1961,12 +1973,10 @@ function viewBanka(){
         : `<button class="bkyield num" type="button" data-act="bk-yield" aria-label="Getiri oranları">Günlük net getiri <b>≈ ${bm(y.day)}</b><span>Aylık ≈ ${bm(y.month)}</span>${y.left ? `<span>Ay sonuna ${y.left} gün ≈ ${bm(y.toEnd)}</span>` : ""}</button>`; })()}
     ${T.noRate.size ? `<button class="hero-note" type="button" data-act="bk-rates">${[...T.noRate].join(", ")} kuru girilmedi, toplama katılmadı · <b>Kur gir</b></button>` : ""}
   </div>`;
-  h += `<button class="btn wide" type="button" data-act="bk-pesin">Peşin mi taksit mi?</button>`;
   if(used.length){
     const ats = used.map(c => B.rates[c] && B.rates[c].at).filter(Boolean).sort();
     h += `<button class="icard bkrates" type="button" data-act="bk-rates"><span class="grow"><b>Kurlar</b> · <span class="num">${used.map(c => `${c} ${B.rates[c] ? tl(B.rates[c].v) : "—"}`).join(" · ")}</span></span><small>${ats.length ? esc(updLabel(ats[0], "").replace(/^: /, "")) : ""}</small></button>`;
   }
-  h += `<button class="icard bkrates" type="button" data-act="bk-cards"><span class="grow"><b>Kart oranları</b>${B.cards.length ? ` · ${B.cards.length} oran` : ""}</span><small>${B.cards.length ? (B.cardsAt ? esc(updLabel(B.cardsAt, "").replace(/^: /, "")) : "") : "Ekle"}</small></button>`;
   h += `<div class="icards" style="margin-top:12px">` + B.banks.map(b => `
     <article class="icard bkcard">
       <button class="bkmain" type="button" data-act="bk-amt" data-id="${esc(b.id)}">
@@ -2087,12 +2097,12 @@ function openBankEditor(id){
 }
 // Card rates: a short list typed in by hand ("Garanti · 3 taksit 8,18 %"), looked at now and then and offered
 // in the Peşin mi taksit mi? window. Every change is saved at once.
-function openCardRates(){
+function openCardRates(onDone){
   let rows = S.banka.cards.map(c => ({...c}));
   const rowHTML_ = (c, i) => `<div class="crrow" data-i="${i}">
       <input class="cl" data-f="label" value="${esc(c.label)}" placeholder="Örn. Garanti · 3 taksit" aria-label="Ad" autocomplete="off">
       <input class="cn" data-f="n" value="${c.n}" inputmode="numeric" maxlength="2" aria-label="Taksit sayısı">
-      <input class="cr" data-f="rate" value="${esc(amountInput(c.rate))}" data-money inputmode="decimal" placeholder="%" aria-label="Oran yüzde">
+      <input class="cr" data-f="rate" value="${esc(rateInput(c.rate))}" data-money data-dec="4" inputmode="decimal" placeholder="%" aria-label="Oran yüzde">
       <button class="ib" type="button" data-rm="${i}" aria-label="Sil">×</button>
     </div>`;
   openSheet(`
@@ -2109,7 +2119,7 @@ function openCardRates(){
       const c = rows[Number(row.dataset.i)];
       c.label = row.querySelector('[data-f="label"]').value.trim();
       const n = parseInt(row.querySelector('[data-f="n"]').value, 10); c.n = n >= 1 && n <= 99 ? n : 1;
-      const raw = row.querySelector('[data-f="rate"]').value.trim(); c.rate = raw ? parseAmount(raw) : null;
+      const raw = row.querySelector('[data-f="rate"]').value.trim(); c.rate = raw ? parseAmount(raw, 4) : null;
     });
     const save = () => {
       sync();
@@ -2134,7 +2144,8 @@ function openCardRates(){
       if(gone.label) toast(`${gone.label} silindi`, "Geri al", () => { rows.splice(i, 0, gone); draw(); save(); });
     });
     sh.querySelector("#crAdd").onclick = () => { sync(); rows.push({id: newId(), label: "", n: 1, rate: null}); draw(); const l = box.querySelector(".crrow:last-child .cl"); if(l) l.focus(); };
-    sh.querySelector("#crDone").onclick = closeSheet;
+    // opened from Peşin mi taksit mi?: Tamam goes back there, with what was typed
+    sh.querySelector("#crDone").onclick = () => { if(document.activeElement) document.activeElement.blur(); if(onDone) onDone(); else closeSheet(); };
   });
 }
 
@@ -2159,19 +2170,19 @@ function pesinCalc({P, T, n, g, rate, stop}){
   else if(run(1000).bal >= 0){ let lo = 0, hi = 1000; for(let i = 0; i < 60; i++){ const mid = (lo + hi) / 2; if(run(mid).bal < 0) lo = mid; else hi = mid; } be = hi; }
   return {end: res.bal, rows: res.rows, pv, be};
 }
-function openPesin(){
-  const y = S.banka.yield, cards = S.banka.cards;
+function openPesin(keep){
+  const y = S.banka.yield, cards = S.banka.cards, k = keep || {};
   openSheet(`
-    <h3>Peşin mi taksit mi?</h3>
-    <div class="field"><label for="psP">Peşin tutar</label><input id="psP" data-money inputmode="decimal" placeholder="Örn. 900.000,00" autofocus></div>
-    ${cards.length ? `<div class="field"><label for="psK">Kart oranı <small class="opt">isteğe bağlı</small></label><select id="psK"><option value="">Seçilmedi</option>${cards.map(c => `<option value="${esc(c.id)}">${esc(c.label)} · %${esc(amountInput(c.rate))}</option>`).join("")}</select></div>` : ""}
+    <div class="pshead"><h3>Peşin mi taksit mi?</h3><button class="btn ghost" type="button" id="psCards">Kart oranları</button></div>
+    <div class="field"><label for="psP">Peşin tutar</label><input id="psP" data-money inputmode="decimal" placeholder="Örn. 900.000,00" value="${esc(k.P || "")}" ${keep ? "" : "autofocus"}></div>
+    ${cards.length ? `<div class="field"><label for="psK">Kart oranı <small class="opt">isteğe bağlı</small></label><select id="psK"><option value="">Seçilmedi</option>${cards.map(c => `<option value="${esc(c.id)}">${esc(c.label)} · %${esc(rateInput(c.rate))}</option>`).join("")}</select></div>` : ""}
     <div class="two">
-      <div class="field"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00"></div>
-      <div class="field"><label for="psN">Taksit sayısı</label><input id="psN" inputmode="numeric" maxlength="2" placeholder="Örn. 6"></div>
+      <div class="field"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00" value="${esc(k.T || "")}"></div>
+      <div class="field"><label for="psN">Taksit sayısı</label><input id="psN" inputmode="numeric" maxlength="2" placeholder="Örn. 6" value="${esc(k.N || "")}"></div>
     </div>
     <div class="two">
-      <div class="field"><label for="psG">İlk taksite kadar ay</label><input id="psG" inputmode="numeric" maxlength="1" value="1"></div>
-      <div class="field"><label for="psR">Faiz % · stopaj %</label><div style="display:flex;gap:6px"><input id="psR" data-money inputmode="decimal" placeholder="Faiz" value="${y ? esc(amountInput(y.rate)) : ""}" aria-label="Yıllık faiz yüzde"><input id="psS" data-money inputmode="decimal" placeholder="Stopaj" value="${y ? esc(amountInput(y.stopaj)) : ""}" aria-label="Stopaj yüzde"></div></div>
+      <div class="field"><label for="psG">İlk taksite kadar ay</label><input id="psG" inputmode="numeric" maxlength="1" value="${esc(k.G ?? "1")}"></div>
+      <div class="field"><label for="psR">Faiz % · stopaj %</label><div style="display:flex;gap:6px"><input id="psR" data-money inputmode="decimal" placeholder="Faiz" value="${esc(k.R ?? (y ? amountInput(y.rate) : ""))}" aria-label="Yıllık faiz yüzde"><input id="psS" data-money inputmode="decimal" placeholder="Stopaj" value="${esc(k.S ?? (y ? amountInput(y.stopaj) : ""))}" aria-label="Stopaj yüzde"></div></div>
     </div>
     <div id="psRes"></div>
     <button class="btn ghost wide" type="button" id="psDump" style="margin-top:0" hidden>Ay ay dökümü göster</button>
@@ -2179,7 +2190,7 @@ function openPesin(){
     <div class="btns" style="margin-top:12px"><button class="btn primary" type="button" id="psDone">Kapat</button></div>`, sh => {
     const $s = id => sh.querySelector(id), num = id => { const v = $s(id).value.trim(); return v ? parseAmount(v) : null; };
     const int = id => { const v = parseInt($s(id).value, 10); return Number.isFinite(v) ? v : null; };
-    let showDump = false;
+    let showDump = !!k.dump;
     const update = () => {
       const P = num("#psP"), T = num("#psT"), n = int("#psN"), g = int("#psG"), rate = num("#psR"), stop = num("#psS") ?? 0;
       const res = $s("#psRes"), tbl = $s("#psTable"), dumpBtn = $s("#psDump");
@@ -2214,6 +2225,12 @@ function openPesin(){
     sh.addEventListener("change", e => { if(e.target.id === "psK") fromCard(); update(); });
     $s("#psDump").onclick = () => { showDump = !showDump; update(); };
     $s("#psDone").onclick = closeSheet;
+    $s("#psCards").onclick = () => {
+      const v = id => $s(id) ? $s(id).value : "";
+      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), dump: showDump};
+      openCardRates(() => openPesin(state));
+    };
+    if(k.K && $s("#psK") && cards.some(c => c.id === k.K)){ $s("#psK").value = k.K; fromCard(); }  // back from Kart oranları: its rate may have changed
     update();
   });
 }
@@ -2442,7 +2459,6 @@ document.addEventListener("click", e => {
   else if(act === "bk-rates") openRates();
   else if(act === "bk-yield") openYield();
   else if(act === "bk-pesin") openPesin();
-  else if(act === "bk-cards") openCardRates();
   else if(act === "bk-hide"){ bkHide = !bkHide; try { localStorage.setItem("odemeler.bgizle", bkHide ? "1" : "0"); } catch(e){} render(); }
   else if(act === "co-edit") openCompanyEditor();
   else if(act === "br-new") openBranchEditor(null);
