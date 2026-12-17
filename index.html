@@ -367,8 +367,13 @@ body.selecting .fab{display:none}
 .pyb label{flex:1;font-size:13px;color:var(--muted)}
 .pyb input{width:72px;min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px;text-align:right}
 .pyb .ib{flex:none;width:40px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;color:var(--muted)}
+.pystats{display:grid;grid-template-columns:auto 1fr 1.25fr;gap:4px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:4px 0 0}
+.pystats span{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
+.pystats b{display:block;font-size:16px;color:var(--ink);white-space:nowrap}
+.pycmp{font-size:14px}
 .pycmp td{color:var(--muted)}
-.pycmp tr.best td{color:var(--ink);font-weight:700}
+.pycmp tr.best td{color:var(--ok);font-weight:700}
+.pyline.diff b{color:var(--ok)}
 .pyline.diff{margin-top:6px}
 .pdump{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .pdump th,.pdump td{padding:6px 4px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
@@ -471,7 +476,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 35;
+const APP_VERSION = 36;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -2225,7 +2230,7 @@ function openPesin(keep){
       const a = netYield(P, rate, stop), r2 = num("#psR2"), s2 = num("#psS2") ?? 0;
       const okB = cmp && r2 > 0 && !Number.isNaN(s2) && s2 < 100;
       if(!okB){
-        out.innerHTML = `<p class="pyline num">net %${pct(a.net)} · günlük <b>${tl(a.day)}</b> · 30 gün <b>${tl(a.d30)}</b></p>`
+        out.innerHTML = `<div class="pystats num"><div><span>Net</span><b>%${pct(a.net)}</b></div><div><span>Günlük</span><b>${tl(a.day)}</b></div><div><span>30 gün</span><b>${tl(a.d30)}</b></div></div>`
           + (cmp && (Number.isNaN(r2) || Number.isNaN(s2) || s2 >= 100) ? `<p class="err">2. seçeneğin oranlarını rakamla yazın; stopaj 100'den küçük olmalı.</p>` : "");
         return true;
       }
