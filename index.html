@@ -351,6 +351,12 @@ body.selecting .fab{display:none}
 .crhead .cl{flex:1}.crhead .cn{width:52px;text-align:center}.crhead .cr{width:74px;text-align:right}.crhead .ib{width:40px}
 .pshead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
 .pshead h3{margin:0}
+.hesap[data-tab="getiri"] .tk,.hesap[data-tab="taksit"] .gt{display:none!important}
+.tseg{margin:0;flex:none;width:180px;padding:3px}
+.tseg button{min-height:40px;font-size:14px}
+.ptak{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.ptak span{font-size:13px;font-weight:600;color:var(--muted)}
+.ptak b{font-size:18px;color:var(--ink);white-space:nowrap}
 .pshead .btn{flex:none;padding:8px 12px;min-height:44px;font-size:13px}
 .pres{border-radius:14px;padding:12px 14px;margin:4px 0 10px;background:var(--surface-2);border:1px solid var(--line)}
 .pres h4{margin:0 0 4px;font-size:16px}
@@ -394,6 +400,17 @@ body.selecting .fab{display:none}
 .bkline .grow{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .bkline .num{text-align:right;font-weight:700;white-space:nowrap}
 .bkline .num small{display:block;font-weight:600;font-size:12px;color:var(--muted)}
+.hseg{margin:0 0 10px}
+#hsPickF[hidden]{display:none}
+.hwhen{margin:0 0 6px;font-size:13px;color:var(--muted);font-weight:600}
+.hrow{padding:8px 0;border-top:1px solid var(--line)}
+.hrow .h1{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14.5px}
+.hrow .h1 b{white-space:nowrap;font-size:15px}
+.hrow .h2{font-size:12.5px;color:var(--muted);margin-top:2px}
+.hrow .up{color:var(--ok)}
+.hrow .down{color:var(--late)}
+.hsub{margin:14px 0 2px;font-size:13px;font-weight:700;color:var(--muted)}
+.hnote{margin:8px 0 0;font-size:12px;color:var(--muted)}
 .bkage{font-size:12px;font-weight:600;color:var(--muted)}
 label .bkage::before{content:"· "}
 .bkage.old{color:var(--late)}
@@ -482,7 +499,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 37;
+const APP_VERSION = 38;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -490,6 +507,7 @@ const ALL = [1,2,3,4,5,6,7,8,9,10,11,12];
 const DAY = 864e5;
 
 const ICON = {
+  hist:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>',
   calc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15v2.5M8.5 18h.01M12 18h.01"/></svg>',
   eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
@@ -900,6 +918,7 @@ function load(){
     S.agg = cleanAgg(d.agg);
     S.banka = cleanBanka(d.banka);
     S.lastBackup = typeof d.lastBackup === "string" ? d.lastBackup : null;
+    if(snapHist()) persist();  // the history starts with what is there today
     let moved = false;
     if(Array.isArray(d.texts) && d.texts.length){ S.sube = {...S.sube, general: mergeGeneral(S.sube.general, d.texts)}; moved = true; }  // v23 "Metinler" now live in Genel
     if(moved || (d.schema || 1) < SCHEMA){
@@ -922,6 +941,7 @@ function persist(){
     toast("Kayıtlı veriler okunamadığı için kaydedilmedi. Önce yedekten geri yükleyin.");
     return false;
   }
+  try { snapHist(); } catch(e){}
   try {
     localStorage.setItem(KEY, JSON.stringify({version:1, schema:SCHEMA, items:S.items, months:S.months, cats:S.cats, infos:S.infos, sube:S.sube, vault:S.vault, agg:S.agg, banka:S.banka, lastBackup:S.lastBackup}));
     return true;
@@ -1913,8 +1933,17 @@ const BK_HUE = {serbest:150, bloke:28, yatirim:228};
 const kindLbl = k => (BK_KINDS.find(x => x[0] === k) || BK_KINDS[0])[1];
 const CURS = ["TRY","USD","EUR","GBP"];
 function cleanBanka(d){
-  const out = {banks:[], rates:{}, yield:null, cards:[], cardsAt:null};
+  const out = {banks:[], rates:{}, yield:null, cards:[], cardsAt:null, hist:{}};
   if(!isObj(d)) return out;
+  // day-by-day record: on each day something changed, every line [id, bank, label, kind, cur, amount] and the rates
+  if(isObj(d.hist)) for(const [day, x] of Object.entries(d.hist)){
+    if(!isDate(day) || !isObj(x) || !Array.isArray(x.l)) continue;
+    const l = x.l.filter(r => Array.isArray(r) && r.length === 6).map(r => [String(r[0]), String(r[1] ?? ""), String(r[2] ?? ""),
+      BK_KINDS.some(k => k[0] === r[3]) ? r[3] : "serbest", CURS.includes(r[4]) ? r[4] : "TRY", numOrNull(r[5])]);
+    const rt = {};
+    if(isObj(x.r)) for(const c of CURS.slice(1)) if(numOrNull(x.r[c]) > 0) rt[c] = Number(x.r[c]);
+    out.hist[day] = {l, r: rt};
+  }
   // card rates (commission / instalment charge per card and number of instalments), typed in by hand
   if(Array.isArray(d.cards)) out.cards = d.cards.filter(isObj).map(c => ({
     id: String(c.id ?? "") || newId(), label: String(c.label ?? "").trim(),
@@ -1941,15 +1970,33 @@ function cleanBanka(d){
   return out;
 }
 // a line in TL; null when it is in a currency with no rate yet
-const lineTL = l => l.amount == null ? 0 : l.cur === "TRY" ? l.amount
-  : S.banka.rates[l.cur] ? Math.round(l.amount * S.banka.rates[l.cur].v * 100) / 100 : null;
-function bankaTotals(banks){
+const lineTL = (l, rates = S.banka.rates) => l.amount == null ? 0 : l.cur === "TRY" ? l.amount
+  : rates[l.cur] ? Math.round(l.amount * rates[l.cur].v * 100) / 100 : null;
+// Banka history: today's state is written whenever it differs from the last record, so the figures on any day
+// are those of the last record on or before it.
+const bkSnap = () => ({l: S.banka.banks.flatMap(b => b.lines.map(l => [l.id, b.name, l.label, l.kind, l.cur, l.amount])),
+  r: Object.fromEntries(Object.entries(S.banka.rates).map(([c, x]) => [c, x.v]))});
+function histAt(day){
+  const keys = Object.keys(S.banka.hist).filter(k => k <= day).sort();
+  return keys.length ? {day: keys[keys.length - 1], ...S.banka.hist[keys[keys.length - 1]]} : null;
+}
+function snapHist(){
+  if(!S.banka.banks.length && !Object.keys(S.banka.hist).length) return false;
+  const t = iso(todayDate()), snap = bkSnap(), prev = histAt(t);
+  if(prev && JSON.stringify({l: prev.l, r: prev.r}) === JSON.stringify(snap)) return false;
+  S.banka = {...S.banka, hist: {...S.banka.hist, [t]: snap}};
+  return true;
+}
+// a record as banks/rates, so bankaTotals can add it up
+const histBanks = h => [{lines: h.l.map(([id, bank, label, kind, cur, amount]) => ({id, bank, label, kind, cur, amount}))}];
+const histRates = h => Object.fromEntries(Object.entries(h.r).map(([c, v]) => [c, {v}]));
+function bankaTotals(banks, rates = S.banka.rates){
   // yatTL / yatFx: investments in TL and in foreign currency (its TL value); fxYat: the latter in its own currencies
   const t = {all:0, serbest:0, bloke:0, yatirim:0, yatTL:0, yatFx:0, fxYat:{}, noRate:new Set()};
   for(const b of banks) for(const l of b.lines){
     const fxInv = l.kind === "yatirim" && l.cur !== "TRY";
     if(fxInv && l.amount) t.fxYat[l.cur] = (t.fxYat[l.cur] || 0) + l.amount;
-    const v = lineTL(l);
+    const v = lineTL(l, rates);
     if(v == null){ t.noRate.add(l.cur); continue; }
     t.all += v; t[l.kind] += v;
     if(l.kind === "yatirim"){ if(fxInv) t.yatFx += v; else t.yatTL += v; }
@@ -2007,7 +2054,7 @@ function viewBanka(){
         + `<div class="fxa"><span>${fxc.map(c => curTxt(T.fxYat[c], c)).join(" · ")}</span></div>` : "")
     + (T.bloke ? row("", "Bloke", bm(T.bloke)) : "");
   let h = `<div class="hero">
-    <div class="row1"><span class="lbl">Toplam${used.length ? " · TL karşılığı" : ""}</span><span class="hbtns"><button class="eye" type="button" data-act="bk-pesin" aria-label="Peşin mi taksit mi?" title="Peşin mi taksit mi?">${ICON.calc}</button><button class="eye" type="button" data-act="bk-hide" aria-pressed="${bkHide}" aria-label="${bkHide ? "Tutarları göster" : "Tutarları gizle"}">${bkHide ? ICON.eyeOff : ICON.eye}</button></span></div>
+    <div class="row1"><span class="lbl">Toplam${used.length ? " · TL karşılığı" : ""}</span><span class="hbtns"><button class="eye" type="button" data-act="bk-hist" aria-label="Geçmiş" title="Geçmiş">${ICON.hist}</button><button class="eye" type="button" data-act="bk-pesin" aria-label="Getiri ve taksit hesabı" title="Getiri ve taksit hesabı">${ICON.calc}</button><button class="eye" type="button" data-act="bk-hide" aria-pressed="${bkHide}" aria-label="${bkHide ? "Tutarları göster" : "Tutarları gizle"}">${bkHide ? ICON.eyeOff : ICON.eye}</button></span></div>
     <div class="big num">${bm(T.all)}</div>
     <div class="bkdl num">${dl}</div>
     ${(() => { const y = bkYield(); if(!y) return "";
@@ -2031,6 +2078,77 @@ function viewBanka(){
       </button>
     </article>`).join("") + `</div>`;
   return h;
+}
+/* ---------- Banka: a past day against today ----------
+   Totals then and now, and the change. The change is not all return: money moved in or out counts too. For an
+   investment line with no such moves it is the return, so its daily average rate is shown as well. */
+let histPick = "7";
+function openHistory(){
+  const today = iso(todayDate()), keys = Object.keys(S.banka.hist).sort(), first = keys[0] || today;
+  const quick = [["3", "3 gün"], ["7", "7 gün"], ["30", "30 gün"], ["pick", "Tarih seç"]];
+  openSheet(`
+    <h3>Geçmiş</h3>
+    <div class="seg hseg" role="group" aria-label="Hangi gün" id="hsSeg">${quick.map(([k, t]) => `<button type="button" data-k="${k}" aria-pressed="false">${t}</button>`).join("")}</div>
+    <div class="field" id="hsPickF" hidden><label for="hsPick">Tarih</label><input id="hsPick" type="date" min="${first}" max="${plusDays(today, -1)}"></div>
+    <div id="hsBody"></div>
+    <div class="btns" style="margin-top:12px"><button class="btn primary" type="button" id="hsDone">Kapat</button></div>`, sh => {
+    const $s = id => sh.querySelector(id), pick = $s("#hsPick");
+    const sgn = (v, fmt) => v === 0 ? fmt(0) : (v > 0 ? "+" : "−") + fmt(Math.abs(v));
+    const cls = v => v > 0.004 ? "up" : v < -0.004 ? "down" : "";
+    const fdate = d => { const dt = parseISO(d); return dt.toLocaleDateString("tr-TR", {day: "numeric", month: "short", ...(dt.getFullYear() !== todayDate().getFullYear() ? {year: "numeric"} : {})}); };
+    const draw = () => {
+      $s("#hsSeg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === histPick));
+      $s("#hsPickF").hidden = histPick !== "pick";
+      const day = histPick === "pick" ? pick.value : plusDays(today, -Number(histPick)), body = $s("#hsBody");
+      if(!day){ body.innerHTML = ""; return; }
+      const then = histAt(day);
+      if(!then){
+        body.innerHTML = `<p class="lead">${first === today ? "Geçmiş bugün kaydedilmeye başladı; yarından itibaren önceki günlerle karşılaştırabilirsiniz."
+          : `Geçmiş ${esc(fdate(first))} tarihinden beri tutuluyor; daha önceki günler yok.`}</p>`;
+        return;
+      }
+      const n = daysBetween(day, today);
+      const A = bankaTotals(histBanks(then), histRates(then)), B = bankaTotals(S.banka.banks);
+      const row = (label, a, b, extra = "") => `<div class="hrow"><div class="h1"><span>${label}</span><b class="${cls(b - a)}">${bkHide ? "•••" : sgn(Math.round((b - a) * 100) / 100, tl)}</b></div>
+        <div class="h2">${bm(a)} → ${bm(b)}${extra}</div></div>`;
+      let h = `<p class="hwhen">${esc(fdate(day))} → bugün · ${n} gün</p>`;
+      h += row("<b>Toplam</b>", A.all, B.all);
+      h += row("Kullanılabilir", A.serbest + A.yatirim, B.serbest + B.yatirim);
+      const subs = [["Serbest", A.serbest, B.serbest], ["Yatırım (TL)", A.yatTL, B.yatTL], ["Yatırım (döviz)", A.yatFx, B.yatFx], ["Bloke", A.bloke, B.bloke]];
+      for(const [l, a, b] of subs) if(a || b) h += row(l, a, b);
+      // investment lines one by one, in their own currency
+      const now = S.banka.banks.flatMap(b => b.lines.map(l => ({...l, bank: b.name})));
+      const old = histBanks(then)[0].lines;
+      const ids = [...new Set([...old, ...now].filter(l => l.kind === "yatirim").map(l => l.id))];
+      if(ids.length){
+        h += `<p class="hsub">Yatırımlar</p>`;
+        for(const id of ids){
+          const o = old.find(l => l.id === id), c = now.find(l => l.id === id), x = c || o;
+          const a = o && o.amount != null ? o.amount : 0, b = c && c.amount != null ? c.amount : 0;
+          const same = !o || !c || o.cur === c.cur;
+          let extra = "";
+          if(same && a > 0 && b > 0 && n > 0){
+            const total = (b / a - 1) * 100, daily = (Math.pow(b / a, 1 / n) - 1) * 100;
+            extra = `<br><span class="${cls(total)}">%${amountInput(Math.round(total * 100) / 100)}</span> · günde ort. %${rateInput(Math.round(daily * 10000) / 10000)}`;
+          }
+          const f = v => curTxt(v, x.cur);
+          h += `<div class="hrow"><div class="h1"><span>${esc(x.bank)} · ${esc(x.label || "Yatırım")}${!c ? " <small>(kaldırıldı)</small>" : ""}</span><b class="${cls(b - a)}">${bkHide ? "•••" : same ? sgn(Math.round((b - a) * 100) / 100, v => tl(v) + (x.cur === "TRY" ? "" : " " + x.cur)) : "—"}</b></div>
+            <div class="h2">${f(a)} → ${f(b)}${extra}</div></div>`;
+        }
+        h += `<p class="hnote">Arada para eklendiyse ya da çekildiyse değişim yalnızca getiri değildir.</p>`;
+      }
+      body.innerHTML = h;
+    };
+    $s("#hsSeg").onclick = e => {
+      const b = e.target.closest("[data-k]"); if(!b) return;
+      histPick = b.dataset.k;
+      if(histPick === "pick" && !pick.value) pick.value = plusDays(today, -10) < first ? first : plusDays(today, -10);
+      draw();
+    };
+    pick.onchange = draw;
+    $s("#hsDone").onclick = closeSheet;
+    draw();
+  });
 }
 // Tap a bank: its figures, each saved as soon as it is typed (like this month's amount on a payment).
 function openBankAmounts(id){
@@ -2223,13 +2341,16 @@ function openPesin(keep){
   // each rate box remembers what was typed for the other kind (Yıllık / Günlük), so switching back restores it
   const mA = k.mA || "y", mB = k.mB || "y";
   const other = k.other || {A: {}, B: {}};
+  // which tab was open last time (kept on this phone only); back from Kart oranları it is always Taksit
+  let tab = keep ? (k.tab || "taksit") : (() => { try { return localStorage.getItem("odemeler.hesap") === "getiri" ? "getiri" : "taksit"; } catch(e){ return "taksit"; } })();
   const modeSeg = (id, m) => `<div class="seg rseg" role="group" aria-label="Oran türü" id="${id}"><button type="button" data-m="y" aria-pressed="${m === "y"}">Yıllık %</button><button type="button" data-m="g" aria-pressed="${m === "g"}">Günlük %</button></div>`;
   openSheet(`
-    <div class="pshead"><h3>Peşin mi taksit mi?</h3><button class="btn ghost" type="button" id="psCards">Kart oranları</button></div>
-    <div class="field"><label for="psP">Peşin tutar</label><input id="psP" data-money inputmode="decimal" placeholder="Örn. 900.000,00" value="${esc(k.P || "")}" ${keep ? "" : "autofocus"}></div>
-    ${cards.length ? `<div class="field"><label for="psK">Kart oranı <small class="opt">isteğe bağlı</small></label><select id="psK"><option value="">Seçilmedi</option>${cards.map(c => `<option value="${esc(c.id)}">${esc(c.label)} · %${esc(rateInput(c.rate))}</option>`).join("")}</select></div>` : ""}
-    <div class="field"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00" value="${esc(k.T || "")}"></div>
-    <div class="two">
+    <div class="hesap" id="psW" data-tab="${tab}">
+    <div class="pshead"><div class="seg tseg" role="group" aria-label="Hesap" id="psTab"><button type="button" data-t="getiri" aria-pressed="${tab === "getiri"}">Getiri</button><button type="button" data-t="taksit" aria-pressed="${tab === "taksit"}">Taksit</button></div><button class="btn ghost tk" type="button" id="psCards">Kart oranları</button></div>
+    <div class="field"><label for="psP"><span class="tk">Peşin tutar</span><span class="gt">Tutar</span></label><input id="psP" data-money inputmode="decimal" placeholder="Örn. 900.000,00" value="${esc(k.P || "")}" ${keep ? "" : "autofocus"}></div>
+    ${cards.length ? `<div class="field tk"><label for="psK">Kart oranı <small class="opt">isteğe bağlı</small></label><select id="psK"><option value="">Seçilmedi</option>${cards.map(c => `<option value="${esc(c.id)}">${esc(c.label)} · %${esc(rateInput(c.rate))}</option>`).join("")}</select></div>` : ""}
+    <div class="field tk"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00" value="${esc(k.T || "")}"></div>
+    <div class="two tk">
       <div class="field"><label for="psN">Taksit sayısı</label><input id="psN" inputmode="numeric" maxlength="2" placeholder="Örn. 6" value="${esc(k.N || "")}"></div>
       <div class="field"><label for="psG">İlk taksite kadar ay</label><input id="psG" inputmode="numeric" maxlength="1" value="${esc(k.G ?? "1")}"></div>
     </div>
@@ -2237,16 +2358,17 @@ function openPesin(keep){
       <div class="field">${modeSeg("psM", mA)}<input id="psR" data-money ${mA === "g" ? 'data-dec="4"' : ""} inputmode="decimal" placeholder="Faiz %" value="${esc(k.R ?? (y ? amountInput(y.rate) : ""))}" aria-label="Faiz yüzde"></div>
       <div class="field"><label for="psS">Stopaj %</label><input id="psS" data-money inputmode="decimal" placeholder="Örn. 15" value="${esc(k.S ?? (y ? amountInput(y.stopaj) : ""))}"></div>
     </div>
-    <div id="psRes"></div>
+    <div class="tk"><div id="psRes"></div>
     <button class="btn ghost wide" type="button" id="psDump" style="margin-top:0" hidden>Ay ay dökümü göster</button>
-    <div id="psTable"></div>
-    <div class="pyield" id="psY" hidden>
+    <div id="psTable"></div></div>
+    <div class="gt"><div class="pyield" id="psY" hidden>
       <div class="pyhead"><span>Bu tutarın getirisi</span><button class="btn ghost" type="button" id="psCmp"${k.cmp ? " hidden" : ""}>Kıyasla</button></div>
       <div id="psB"${k.cmp ? "" : " hidden"}>
         <div class="pybh"><span>2. seçenek</span>${modeSeg("psM2", mB)}</div>
         <div class="pyb"><input id="psR2" data-money ${mB === "g" ? 'data-dec="4"' : ""} inputmode="decimal" placeholder="Faiz %" value="${esc(k.R2 || "")}" aria-label="2. seçenek faiz yüzde"><input id="psS2" data-money inputmode="decimal" placeholder="Stopaj %" value="${esc(k.S2 || "")}" aria-label="2. seçenek stopaj yüzde"><button class="ib" type="button" id="psCmpX" aria-label="Kıyası kaldır">×</button></div>
       </div>
       <div id="psYres"></div>
+    </div></div>
     </div>
     <div class="btns" style="margin-top:12px"><button class="btn primary" type="button" id="psDone">Kapat</button></div>`, sh => {
     const $s = id => sh.querySelector(id), num = id => { const v = $s(id).value.trim(); return v ? parseAmount(v, decOf($s(id))) : null; };
@@ -2288,10 +2410,8 @@ function openPesin(keep){
       const P = num("#psP"), T = num("#psT"), n = int("#psN"), g = int("#psG"), rate = num("#psR"), stop = num("#psS") ?? 0;
       const res = $s("#psRes"), tbl = $s("#psTable"), dumpBtn = $s("#psDump");
       const bad = [P, T, rate, stop].some(v => Number.isNaN(v));
-      const yShown = yieldPart(P, rate, stop);
+      yieldPart(P, rate, stop);
       if(bad || !P || !T || !n || n < 1 || g == null || g < 0 || rate == null || stop >= 100 || (mode.A === "g" && rate >= 100)){
-        // used for the return alone: no taksit asked for, so no prompt about it
-        if(!bad && yShown && !$s("#psT").value.trim() && !$s("#psN").value.trim()){ res.innerHTML = ""; tbl.innerHTML = ""; dumpBtn.hidden = true; return; }
         res.innerHTML = `<div class="pres"><p>${bad ? "Tutarları rakamla yazın." : rate == null ? "Peşin tutar, taksitli toplam, taksit sayısı ve faiz oranını girin." : "Peşin tutar, taksitli toplam ve taksit sayısını girin."}</p></div>`;
         tbl.innerHTML = ""; dumpBtn.hidden = true; return;
       }
@@ -2299,8 +2419,9 @@ function openPesin(keep){
       const good = c.end >= 0;
       const beTxt = mode.A === "g" ? `başabaş günlük faiz %${rateInput(Math.round(c.be * 10000) / 10000)}` : `başabaş faiz %${amountInput(Math.round(c.be * 10) / 10).replace(/,(\d)0$/, ",$1")}`;
       res.innerHTML = `<div class="pres ${good ? "good" : "bad"}" role="status">
+        <div class="ptak num"><span>Aylık taksit</span><b>${tl(T / n)} × ${n}</b></div>
         <h4 class="num">${good ? `Taksit avantajlı · sonda ${tl(c.end)} artar` : `Peşin avantajlı · sonda ${tl(-c.end)} eksik kalır`}</h4>
-        <p class="num">Taksit ${tl(T / n)} × ${n} · taksitlerin bugünkü değeri ${tl(c.pv)}${c.be === 0 ? " · taksitli toplam peşinden yüksek değil" : c.be != null ? ` · ${beTxt}` : ""}</p>
+        <p class="num">Taksitlerin bugünkü değeri ${tl(c.pv)}${c.be === 0 ? " · taksitli toplam peşinden yüksek değil" : c.be != null ? ` · ${beTxt}` : ""}</p>
       </div>`;
       dumpBtn.hidden = false; dumpBtn.textContent = showDump ? "Ay ay dökümü gizle" : "Ay ay dökümü göster";
       tbl.innerHTML = showDump ? `<table class="pdump num"><thead><tr><th>Ay</th><th>Getiri</th><th>Taksit</th><th>Kalan</th></tr></thead><tbody>
@@ -2317,6 +2438,13 @@ function openPesin(keep){
       if(m === "g") inp.dataset.dec = "4"; else delete inp.dataset.dec;
       inp.value = other[which][m] || "";
       update(); inp.focus();
+    };
+    $s("#psTab").onclick = e => {
+      const b = e.target.closest("[data-t]"); if(!b || b.dataset.t === tab) return;
+      tab = b.dataset.t; $s("#psW").dataset.tab = tab;
+      $s("#psTab").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.t === tab));
+      try { localStorage.setItem("odemeler.hesap", tab); } catch(e){}
+      update();
     };
     $s("#psM").onclick = e => { const b = e.target.closest("[data-m]"); if(b) setMode("A", b.dataset.m); };
     $s("#psM2").onclick = e => { const b = e.target.closest("[data-m]"); if(b) setMode("B", b.dataset.m); };
@@ -2339,7 +2467,7 @@ function openPesin(keep){
     $s("#psCmpX").onclick = () => { cmp = false; $s("#psR2").value = ""; $s("#psS2").value = ""; other.B = {}; update(); };
     $s("#psCards").onclick = () => {
       const v = id => $s(id) ? $s(id).value : "";
-      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), R2: v("#psR2"), S2: v("#psS2"), cmp, dump: showDump, mA: mode.A, mB: mode.B, other};
+      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), R2: v("#psR2"), S2: v("#psS2"), cmp, dump: showDump, mA: mode.A, mB: mode.B, other, tab};
       openCardRates(() => openPesin(state));
     };
     if(k.K && $s("#psK") && cards.some(c => c.id === k.K)){ $s("#psK").value = k.K; fromCard(); }  // back from Kart oranları: its rate may have changed
@@ -2571,6 +2699,7 @@ document.addEventListener("click", e => {
   else if(act === "bk-rates") openRates();
   else if(act === "bk-yield") openYield();
   else if(act === "bk-pesin") openPesin();
+  else if(act === "bk-hist") openHistory();
   else if(act === "bk-hide"){ bkHide = !bkHide; try { localStorage.setItem("odemeler.bgizle", bkHide ? "1" : "0"); } catch(e){} render(); }
   else if(act === "co-edit") openCompanyEditor();
   else if(act === "br-new") openBranchEditor(null);
