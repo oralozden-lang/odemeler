@@ -363,9 +363,12 @@ body.selecting .fab{display:none}
 .pyline{margin:0;font-size:13px;color:var(--muted)}
 .pyline b{color:var(--ink)}
 .pyb{display:flex;gap:6px;align-items:center;margin:4px 0}
-.pyb[hidden]{display:none}
-.pyb label{flex:1;font-size:13px;color:var(--muted)}
-.pyb input{width:72px;min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px;text-align:right}
+.pybh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px;color:var(--muted)}
+.pybh .rseg{flex:none;width:170px}
+.rseg{margin:0 0 6px;padding:2px}
+.rseg button{min-height:42px;padding:4px 2px;font-size:13px}
+.pycmp td small{display:block;font-size:11px;font-weight:600}
+.pyb input{flex:1;min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px;text-align:right}
 .pyb .ib{flex:none;width:40px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;color:var(--muted)}
 .pystats{display:grid;grid-template-columns:auto 1fr 1.25fr;gap:4px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:4px 0 0}
 .pystats span{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
@@ -391,7 +394,10 @@ body.selecting .fab{display:none}
 .bkline .grow{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .bkline .num{text-align:right;font-weight:700;white-space:nowrap}
 .bkline .num small{display:block;font-weight:600;font-size:12px;color:var(--muted)}
-.bkupd{font-size:12px;color:var(--muted);font-weight:600;padding-top:6px}
+.bkage{font-size:12px;font-weight:600;color:var(--muted)}
+label .bkage::before{content:"· "}
+.bkage.old{color:var(--late)}
+label .bkage{margin-left:6px}
 .bkrow{border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px;display:grid;gap:6px}
 .bkrow .r1,.bkrow .r2{display:flex;gap:6px;align-items:center}
 .bkrow input,.bkrow select{min-width:0;height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:15px}
@@ -476,7 +482,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 36;
+const APP_VERSION = 37;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1923,7 +1929,9 @@ function cleanBanka(d){
     id: String(b.id ?? "") || newId(), name: String(b.name ?? "").trim(), at: isDate(b.at) ? b.at : null,
     lines: (Array.isArray(b.lines) ? b.lines : []).filter(isObj).map(l => ({
       id: String(l.id ?? "") || newId(), label: String(l.label ?? "").trim(),
-      kind: BK_KINDS.some(k => k[0] === l.kind) ? l.kind : "serbest", cur: CURS.includes(l.cur) ? l.cur : "TRY", amount: numOrNull(l.amount)
+      kind: BK_KINDS.some(k => k[0] === l.kind) ? l.kind : "serbest", cur: CURS.includes(l.cur) ? l.cur : "TRY", amount: numOrNull(l.amount),
+      // when this line's amount last changed; lines from before v37 start with their bank's date
+      at: isDate(l.at) ? l.at : numOrNull(l.amount) != null && isDate(b.at) ? b.at : null
     }))
   })).filter(b => b.name);
   if(isObj(d.rates)) for(const c of CURS.slice(1)){
@@ -1976,6 +1984,16 @@ function updLabel(at, what = "Güncellendi"){
   const d = daysBetween(at, iso(todayDate()));
   return d <= 0 ? `${what}: bugün` : d === 1 ? `${what}: dün` : `${what}: ${d} gün önce`;
 }
+// a line's age: bugün / dün / N gün önce, past 30 days the date itself (and then it is shown as old)
+const AGE_OLD = 30;
+function lineAge(at){
+  if(!at) return null;
+  const d = daysBetween(at, iso(todayDate())), dt = parseISO(at);
+  const t = d <= 0 ? "bugün" : d === 1 ? "dün" : d <= AGE_OLD ? `${d} gün önce`
+    : dt.toLocaleDateString("tr-TR", {day: "numeric", month: "short", ...(dt.getFullYear() !== todayDate().getFullYear() ? {year: "numeric"} : {})});
+  return {t, old: d > AGE_OLD};
+}
+const ageHTML = at => { const a = lineAge(at); return a ? `<small class="bkage${a.old ? " old" : ""}">${esc(a.t)}</small>` : ""; };
 function viewBanka(){
   const B = S.banka;
   if(!B.banks.length) return `<div class="state"><h2>Henüz banka yok</h2>Bankalardaki serbest bakiyeyi, POS blokelerini ve fon, bono gibi yatırımları ekleyin; hepsinin toplamı burada görünür.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="bk-new">Banka ekle</button></div></div>`;
@@ -2007,10 +2025,9 @@ function viewBanka(){
         <div class="bkhead"><h3>${esc(b.name)}</h3><b class="num">${bm(bankaTotals([b]).all)}</b></div>
         ${b.lines.map(l => {
           const v = lineTL(l);
-          return `<div class="bkline"><span class="grow">${esc(l.label || kindLbl(l.kind))}<span class="tag" style="--h:${BK_HUE[l.kind]}">${kindLbl(l.kind)}</span></span>
+          return `<div class="bkline"><span class="grow">${esc(l.label || kindLbl(l.kind))}<span class="tag" style="--h:${BK_HUE[l.kind]}">${kindLbl(l.kind)}</span>${ageHTML(l.at)}</span>
             <span class="num">${l.amount == null ? "—" : curTxt(l.amount, l.cur)}${l.cur !== "TRY" && l.amount != null && v != null && !bkHide ? `<small>≈ ${tl(v)}</small>` : ""}</span></div>`;
         }).join("")}
-        <div class="bkupd">${esc(updLabel(b.at))}</div>
       </button>
     </article>`).join("") + `</div>`;
   return h;
@@ -2020,8 +2037,7 @@ function openBankAmounts(id){
   const b = S.banka.banks.find(x => x.id === id); if(!b) return;
   openSheet(`
     <h3>${esc(b.name)}</h3>
-    <p class="lead" id="bkUpd">${esc(updLabel(b.at))}</p>
-    ${b.lines.map(l => `<div class="field"><label for="bkA-${esc(l.id)}">${esc(l.label || kindLbl(l.kind))} <small class="opt">${kindLbl(l.kind)}${l.cur !== "TRY" ? " · " + l.cur : ""}</small><span class="saved" data-saved="${esc(l.id)}" role="status" aria-label="Kaydedildi" hidden>✓</span></label><input id="bkA-${esc(l.id)}" data-line="${esc(l.id)}" data-money inputmode="decimal" placeholder="0,00" value="${esc(amountInput(l.amount))}"></div>`).join("")}
+    ${b.lines.map(l => `<div class="field"><label for="bkA-${esc(l.id)}">${esc(l.label || kindLbl(l.kind))} <small class="opt">${kindLbl(l.kind)}${l.cur !== "TRY" ? " · " + l.cur : ""}</small>${ageHTML(l.at).replace('class="bkage', `data-age="${esc(l.id)}" class="bkage`)}<span class="saved" data-saved="${esc(l.id)}" role="status" aria-label="Kaydedildi" hidden>✓</span></label><input id="bkA-${esc(l.id)}" data-line="${esc(l.id)}" data-money inputmode="decimal" placeholder="0,00" value="${esc(amountInput(l.amount))}"></div>`).join("")}
     ${b.lines.length ? "" : `<p class="lead">Bu bankada satır yok; düzenleyerek ekleyin.</p>`}
     <p class="err" id="bkErr"></p>
     <div class="btns">
@@ -2034,11 +2050,16 @@ function openBankAmounts(id){
       if(Number.isNaN(v)){ err.textContent = "Tutarı rakamla yazın, örneğin 12.500,00."; return; }
       err.textContent = "";
       const before = S.banka, lid = inp.dataset.line;
-      S.banka = {...before, banks: before.banks.map(x => x.id !== id ? x : {...x, at: iso(todayDate()), lines: x.lines.map(l => l.id === lid ? {...l, amount: v} : l)})};
+      const cur = (before.banks.find(x => x.id === id) || {lines: []}).lines.find(l => l.id === lid);
+      if(!cur || cur.amount === v) return;  // same figure: its date stays
+      const today = iso(todayDate());
+      S.banka = {...before, banks: before.banks.map(x => x.id !== id ? x : {...x, at: today, lines: x.lines.map(l => l.id === lid ? {...l, amount: v, at: today} : l)})};
       if(!persist()){ S.banka = before; err.textContent = dbErr(); return; }
       const m = [...sh.querySelectorAll("[data-saved]")].find(e => e.dataset.saved === lid);
       if(m){ m.hidden = false; clearTimeout(m._t); m._t = setTimeout(() => { m.hidden = true; }, 2500); }
-      sh.querySelector("#bkUpd").textContent = updLabel(iso(todayDate()));
+      const lab = inp.closest(".field").querySelector("label"), age = lab.querySelector("[data-age]");
+      if(age){ age.textContent = "bugün"; age.classList.remove("old"); }
+      else { const sp = document.createElement("small"); sp.className = "bkage"; sp.dataset.age = lid; sp.textContent = "bugün"; lab.querySelector(".opt").after(sp); }
       render();
     }));
     sh.querySelector("#bkDone").onclick = closeSheet;
@@ -2176,9 +2197,12 @@ function openCardRates(onDone){
 // Peşin mi taksit mi?: can the cash price, kept invested, pay its own instalments? Each month the balance earns
 // a month (30 days) of net return, then the instalment goes out; whatever is left after the last one is the gain
 // of paying in instalments, a shortfall means paying cash is better. A balance that has run out earns nothing.
-function pesinCalc({P, T, n, g, rate, stop}){
-  const run = annual => {
-    const m = annual / 100 * (1 - stop / 100) * 30 / 365, t = T / n, rows = [];
+// mode "y": an annual rate, simple interest over 30 days (as the Banka band); "g": a daily rate (a fund's daily
+// change), compounded over the 30 days. Stopaj comes off the rate either way.
+const monthRate = (rate, stop, mode) => mode === "g" ? Math.pow(1 + rate / 100 * (1 - stop / 100), 30) - 1 : rate / 100 * (1 - stop / 100) * 30 / 365;
+function pesinCalc({P, T, n, g, rate, stop, mode = "y"}){
+  const run = r => {
+    const m = monthRate(r, stop, mode), t = T / n, rows = [];
     let bal = P;
     for(let k = 1; k <= n; k++){
       const gain = bal > 0 ? bal * m * (k === 1 ? g : 1) : 0;
@@ -2187,59 +2211,77 @@ function pesinCalc({P, T, n, g, rate, stop}){
     }
     return {bal, rows, m};
   };
-  const res = run(rate);
+  const res = run(rate), top = mode === "g" ? 5 : 1000;
   const pv = res.rows.reduce((a, x) => a + x.t / Math.pow(1 + res.m, g + x.k - 1), 0);
   let be = null;
   if(run(0).bal >= 0) be = 0;
-  else if(run(1000).bal >= 0){ let lo = 0, hi = 1000; for(let i = 0; i < 60; i++){ const mid = (lo + hi) / 2; if(run(mid).bal < 0) lo = mid; else hi = mid; } be = hi; }
+  else if(run(top).bal >= 0){ let lo = 0, hi = top; for(let i = 0; i < 60; i++){ const mid = (lo + hi) / 2; if(run(mid).bal < 0) lo = mid; else hi = mid; } be = hi; }
   return {end: res.bal, rows: res.rows, pv, be};
 }
 function openPesin(keep){
   const y = S.banka.yield, cards = S.banka.cards, k = keep || {};
+  // each rate box remembers what was typed for the other kind (Yıllık / Günlük), so switching back restores it
+  const mA = k.mA || "y", mB = k.mB || "y";
+  const other = k.other || {A: {}, B: {}};
+  const modeSeg = (id, m) => `<div class="seg rseg" role="group" aria-label="Oran türü" id="${id}"><button type="button" data-m="y" aria-pressed="${m === "y"}">Yıllık %</button><button type="button" data-m="g" aria-pressed="${m === "g"}">Günlük %</button></div>`;
   openSheet(`
     <div class="pshead"><h3>Peşin mi taksit mi?</h3><button class="btn ghost" type="button" id="psCards">Kart oranları</button></div>
     <div class="field"><label for="psP">Peşin tutar</label><input id="psP" data-money inputmode="decimal" placeholder="Örn. 900.000,00" value="${esc(k.P || "")}" ${keep ? "" : "autofocus"}></div>
     ${cards.length ? `<div class="field"><label for="psK">Kart oranı <small class="opt">isteğe bağlı</small></label><select id="psK"><option value="">Seçilmedi</option>${cards.map(c => `<option value="${esc(c.id)}">${esc(c.label)} · %${esc(rateInput(c.rate))}</option>`).join("")}</select></div>` : ""}
+    <div class="field"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00" value="${esc(k.T || "")}"></div>
     <div class="two">
-      <div class="field"><label for="psT">Taksitli toplam</label><input id="psT" data-money inputmode="decimal" placeholder="Örn. 1.000.000,00" value="${esc(k.T || "")}"></div>
       <div class="field"><label for="psN">Taksit sayısı</label><input id="psN" inputmode="numeric" maxlength="2" placeholder="Örn. 6" value="${esc(k.N || "")}"></div>
-    </div>
-    <div class="two">
       <div class="field"><label for="psG">İlk taksite kadar ay</label><input id="psG" inputmode="numeric" maxlength="1" value="${esc(k.G ?? "1")}"></div>
-      <div class="field"><label for="psR">Faiz % · stopaj %</label><div style="display:flex;gap:6px"><input id="psR" data-money inputmode="decimal" placeholder="Faiz" value="${esc(k.R ?? (y ? amountInput(y.rate) : ""))}" aria-label="Yıllık faiz yüzde"><input id="psS" data-money inputmode="decimal" placeholder="Stopaj" value="${esc(k.S ?? (y ? amountInput(y.stopaj) : ""))}" aria-label="Stopaj yüzde"></div></div>
+    </div>
+    <div class="two" style="align-items:end">
+      <div class="field">${modeSeg("psM", mA)}<input id="psR" data-money ${mA === "g" ? 'data-dec="4"' : ""} inputmode="decimal" placeholder="Faiz %" value="${esc(k.R ?? (y ? amountInput(y.rate) : ""))}" aria-label="Faiz yüzde"></div>
+      <div class="field"><label for="psS">Stopaj %</label><input id="psS" data-money inputmode="decimal" placeholder="Örn. 15" value="${esc(k.S ?? (y ? amountInput(y.stopaj) : ""))}"></div>
     </div>
     <div id="psRes"></div>
     <button class="btn ghost wide" type="button" id="psDump" style="margin-top:0" hidden>Ay ay dökümü göster</button>
     <div id="psTable"></div>
     <div class="pyield" id="psY" hidden>
       <div class="pyhead"><span>Bu tutarın getirisi</span><button class="btn ghost" type="button" id="psCmp"${k.cmp ? " hidden" : ""}>Kıyasla</button></div>
-      <div class="pyb" id="psB"${k.cmp ? "" : " hidden"}><label for="psR2">2. seçenek</label><input id="psR2" data-money inputmode="decimal" placeholder="Faiz" value="${esc(k.R2 || "")}" aria-label="2. seçenek yıllık faiz yüzde"><input id="psS2" data-money inputmode="decimal" placeholder="Stopaj" value="${esc(k.S2 || "")}" aria-label="2. seçenek stopaj yüzde"><button class="ib" type="button" id="psCmpX" aria-label="Kıyası kaldır">×</button></div>
+      <div id="psB"${k.cmp ? "" : " hidden"}>
+        <div class="pybh"><span>2. seçenek</span>${modeSeg("psM2", mB)}</div>
+        <div class="pyb"><input id="psR2" data-money ${mB === "g" ? 'data-dec="4"' : ""} inputmode="decimal" placeholder="Faiz %" value="${esc(k.R2 || "")}" aria-label="2. seçenek faiz yüzde"><input id="psS2" data-money inputmode="decimal" placeholder="Stopaj %" value="${esc(k.S2 || "")}" aria-label="2. seçenek stopaj yüzde"><button class="ib" type="button" id="psCmpX" aria-label="Kıyası kaldır">×</button></div>
+      </div>
       <div id="psYres"></div>
     </div>
     <div class="btns" style="margin-top:12px"><button class="btn primary" type="button" id="psDone">Kapat</button></div>`, sh => {
-    const $s = id => sh.querySelector(id), num = id => { const v = $s(id).value.trim(); return v ? parseAmount(v) : null; };
+    const $s = id => sh.querySelector(id), num = id => { const v = $s(id).value.trim(); return v ? parseAmount(v, decOf($s(id))) : null; };
     const int = id => { const v = parseInt($s(id).value, 10); return Number.isFinite(v) ? v : null; };
     let showDump = !!k.dump, cmp = !!k.cmp;
+    const mode = {A: mA, B: mB};
     const pct = v => amountInput(Math.round(v * 100) / 100).replace(/,00$/, "");
+    const rpct = (v, m) => m === "g" ? rateInput(Math.round(v * 10000) / 10000) : pct(v);
+    // what an amount earns: a day and 30 days, net of stopaj
+    const earn = (P, rate, stop, m) => {
+      if(m !== "g") return {...netYield(P, rate, stop), m};
+      const r = rate / 100 * (1 - stop / 100);
+      return {net: rate * (1 - stop / 100), day: Math.round(P * r * 100) / 100, d30: Math.round(P * (Math.pow(1 + r, 30) - 1) * 100) / 100, m};
+    };
+    const valid = (rate, stop, m) => rate > 0 && !Number.isNaN(stop) && stop < 100 && (m !== "g" || rate < 100);
     // the return on the peşin amount, and with a second rate pair side by side
     const yieldPart = (P, rate, stop) => {
       const box = $s("#psY"), out = $s("#psYres");
-      const ok = P > 0 && rate > 0 && !Number.isNaN(stop) && stop < 100;
+      const ok = P > 0 && valid(rate, stop, mode.A);
       box.hidden = !ok; if(!ok){ out.innerHTML = ""; return false; }
       $s("#psCmp").hidden = cmp; $s("#psB").hidden = !cmp;
-      const a = netYield(P, rate, stop), r2 = num("#psR2"), s2 = num("#psS2") ?? 0;
-      const okB = cmp && r2 > 0 && !Number.isNaN(s2) && s2 < 100;
+      const a = earn(P, rate, stop, mode.A), r2 = num("#psR2"), s2 = num("#psS2") ?? 0;
+      const okB = cmp && valid(r2, s2, mode.B);
       if(!okB){
-        out.innerHTML = `<div class="pystats num"><div><span>Net</span><b>%${pct(a.net)}</b></div><div><span>Günlük</span><b>${tl(a.day)}</b></div><div><span>30 gün</span><b>${tl(a.d30)}</b></div></div>`
-          + (cmp && (Number.isNaN(r2) || Number.isNaN(s2) || s2 >= 100) ? `<p class="err">2. seçeneğin oranlarını rakamla yazın; stopaj 100'den küçük olmalı.</p>` : "");
+        out.innerHTML = `<div class="pystats num"><div><span>Net ${mode.A === "g" ? "günlük" : "yıllık"}</span><b>%${rpct(a.net, mode.A)}</b></div><div><span>Günlük</span><b>${tl(a.day)}</b></div><div><span>30 gün</span><b>${tl(a.d30)}</b></div></div>`
+          + (cmp && (Number.isNaN(r2) || Number.isNaN(s2) || s2 >= 100 || (mode.B === "g" && r2 >= 100)) ? `<p class="err">2. seçeneğin oranlarını rakamla yazın; stopaj 100'den küçük olmalı.</p>` : "");
         return true;
       }
-      const b = netYield(P, r2, s2), d = Math.round(Math.abs(a.d30 - b.d30) * 100) / 100;
-      const row = (r, s, x, best) => `<tr class="${best ? "best" : ""}"><td>%${pct(r)} · %${pct(s)}</td><td>%${pct(x.net)}</td><td>${tl(x.day)}</td><td>${tl(x.d30)}</td></tr>`;
+      const b = earn(P, r2, s2, mode.B), d = Math.round(Math.abs(a.d30 - b.d30) * 100) / 100;
+      const lbl = (r, s, m) => `%${rpct(r, m)} · %${pct(s)}`;
+      const row = (r, s, x, best) => `<tr class="${best ? "best" : ""}"><td>${lbl(r, s, x.m)}${x.m === "g" ? "<small>günlük</small>" : ""}</td><td>%${rpct(x.net, x.m)}</td><td>${tl(x.day)}</td><td>${tl(x.d30)}</td></tr>`;
       const win = a.d30 === b.d30 ? 0 : a.d30 > b.d30 ? 1 : 2;
       out.innerHTML = `<table class="pdump pycmp num"><thead><tr><th>Faiz · stopaj</th><th>Net</th><th>Günlük</th><th>30 gün</th></tr></thead><tbody>
         ${row(rate, stop, a, win === 1)}${row(r2, s2, b, win === 2)}</tbody></table>
-        <p class="pyline diff num" role="status">${win ? `Fark: 30 günde <b>${tl(d)}</b> · %${pct(win === 1 ? rate : r2)} · %${pct(win === 1 ? stop : s2)} lehine` : "İkisi aynı getiriyi verir."}</p>`;
+        <p class="pyline diff num" role="status">${win ? `Fark: 30 günde <b>${tl(d)}</b> · ${win === 1 ? lbl(rate, stop, mode.A) : lbl(r2, s2, mode.B)}${(win === 1 ? mode.A : mode.B) === "g" ? " günlük" : ""} lehine` : "İkisi aynı getiriyi verir."}</p>`;
       return true;
     };
     const update = () => {
@@ -2247,23 +2289,37 @@ function openPesin(keep){
       const res = $s("#psRes"), tbl = $s("#psTable"), dumpBtn = $s("#psDump");
       const bad = [P, T, rate, stop].some(v => Number.isNaN(v));
       const yShown = yieldPart(P, rate, stop);
-      if(bad || !P || !T || !n || n < 1 || g == null || g < 0 || rate == null || stop >= 100){
+      if(bad || !P || !T || !n || n < 1 || g == null || g < 0 || rate == null || stop >= 100 || (mode.A === "g" && rate >= 100)){
         // used for the return alone: no taksit asked for, so no prompt about it
         if(!bad && yShown && !$s("#psT").value.trim() && !$s("#psN").value.trim()){ res.innerHTML = ""; tbl.innerHTML = ""; dumpBtn.hidden = true; return; }
         res.innerHTML = `<div class="pres"><p>${bad ? "Tutarları rakamla yazın." : rate == null ? "Peşin tutar, taksitli toplam, taksit sayısı ve faiz oranını girin." : "Peşin tutar, taksitli toplam ve taksit sayısını girin."}</p></div>`;
         tbl.innerHTML = ""; dumpBtn.hidden = true; return;
       }
-      const c = pesinCalc({P, T, n, g, rate, stop});
+      const c = pesinCalc({P, T, n, g, rate, stop, mode: mode.A});
       const good = c.end >= 0;
+      const beTxt = mode.A === "g" ? `başabaş günlük faiz %${rateInput(Math.round(c.be * 10000) / 10000)}` : `başabaş faiz %${amountInput(Math.round(c.be * 10) / 10).replace(/,(\d)0$/, ",$1")}`;
       res.innerHTML = `<div class="pres ${good ? "good" : "bad"}" role="status">
         <h4 class="num">${good ? `Taksit avantajlı · sonda ${tl(c.end)} artar` : `Peşin avantajlı · sonda ${tl(-c.end)} eksik kalır`}</h4>
-        <p class="num">Taksit ${tl(T / n)} × ${n} · taksitlerin bugünkü değeri ${tl(c.pv)}${c.be === 0 ? " · taksitli toplam peşinden yüksek değil" : c.be != null ? ` · başabaş faiz %${amountInput(Math.round(c.be * 10) / 10).replace(/,(\d)0$/, ",$1")}` : ""}</p>
+        <p class="num">Taksit ${tl(T / n)} × ${n} · taksitlerin bugünkü değeri ${tl(c.pv)}${c.be === 0 ? " · taksitli toplam peşinden yüksek değil" : c.be != null ? ` · ${beTxt}` : ""}</p>
       </div>`;
       dumpBtn.hidden = false; dumpBtn.textContent = showDump ? "Ay ay dökümü gizle" : "Ay ay dökümü göster";
       tbl.innerHTML = showDump ? `<table class="pdump num"><thead><tr><th>Ay</th><th>Getiri</th><th>Taksit</th><th>Kalan</th></tr></thead><tbody>
         ${c.rows.map(x => `<tr class="${x.bal < 0 ? "neg" : ""}"><td>${x.k}</td><td>${tl(x.gain)}</td><td>${tl(x.t)}</td><td>${x.bal < 0 ? "−" + tl(-x.bal) : tl(x.bal)}</td></tr>`).join("")}
       </tbody></table>` : "";
     };
+    // Yıllık / Günlük: the box takes 4 decimals for a daily rate; what was typed for the other kind comes back
+    const setMode = (which, m) => {
+      if(mode[which] === m) return;
+      const inp = $s(which === "A" ? "#psR" : "#psR2"), seg = $s(which === "A" ? "#psM" : "#psM2");
+      other[which][mode[which]] = inp.value;
+      mode[which] = m;
+      seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+      if(m === "g") inp.dataset.dec = "4"; else delete inp.dataset.dec;
+      inp.value = other[which][m] || "";
+      update(); inp.focus();
+    };
+    $s("#psM").onclick = e => { const b = e.target.closest("[data-m]"); if(b) setMode("A", b.dataset.m); };
+    $s("#psM2").onclick = e => { const b = e.target.closest("[data-m]"); if(b) setMode("B", b.dataset.m); };
     const fromCard = () => {
       const k = $s("#psK"); if(!k || !k.value) return;
       const c = cards.find(x => x.id === k.value), P = num("#psP"); if(!c) return;
@@ -2280,10 +2336,10 @@ function openPesin(keep){
     $s("#psDump").onclick = () => { showDump = !showDump; update(); };
     $s("#psDone").onclick = closeSheet;
     $s("#psCmp").onclick = () => { cmp = true; update(); $s("#psR2").focus(); };
-    $s("#psCmpX").onclick = () => { cmp = false; $s("#psR2").value = ""; $s("#psS2").value = ""; update(); };
+    $s("#psCmpX").onclick = () => { cmp = false; $s("#psR2").value = ""; $s("#psS2").value = ""; other.B = {}; update(); };
     $s("#psCards").onclick = () => {
       const v = id => $s(id) ? $s(id).value : "";
-      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), R2: v("#psR2"), S2: v("#psS2"), cmp, dump: showDump};
+      const state = {P: v("#psP"), K: v("#psK"), T: v("#psT"), N: v("#psN"), G: v("#psG"), R: v("#psR"), S: v("#psS"), R2: v("#psR2"), S2: v("#psS2"), cmp, dump: showDump, mA: mode.A, mB: mode.B, other};
       openCardRates(() => openPesin(state));
     };
     if(k.K && $s("#psK") && cards.some(c => c.id === k.K)){ $s("#psK").value = k.K; fromCard(); }  // back from Kart oranları: its rate may have changed
