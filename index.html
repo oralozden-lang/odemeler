@@ -499,7 +499,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 38;
+const APP_VERSION = 39;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1734,7 +1734,7 @@ function openCardEditor(id){
 }
 
 /* ---- Aggregator: when the online channels (Yemek Sepeti, Migros, Trendyol…) pay out each period ----
-   Only for looking dates up; it counts in no total. Rows come from the channel's monthly calendar PDF, or its
+   Only for looking dates up; it counts in no total. Rows come from the channel's monthly calendar PDF or Excel file, or its
    text pasted in: channel, period, payout date, and an amount only if typed in by hand. */
 const KNOWN_KANAL = ["Yemek Sepeti", "Migros", "Trendyol", "Getir"];
 const TR_WORD = /^[A-Za-zÇĞİÖŞÜçğıöşü][A-Za-zÇĞİÖŞÜçğıöşü .&'-]*$/;
@@ -1742,7 +1742,8 @@ const cleanAgg = list => (Array.isArray(list) ? list : []).filter(isObj).map(r =
   id: String(r.id ?? "") || newId(), kanal: String(r.kanal ?? "").trim(), donem: String(r.donem ?? "").trim(), date: String(r.date ?? ""), amount: numOrNull(r.amount)
 })).filter(r => r.kanal && isDate(r.date));
 // The same channel, period and date is the same row, however the period was spaced ("03 - 09" / "03-09").
-const aggKey = r => [r.kanal, r.donem.replace(/\s+/g, ""), r.date].join("|").toLocaleLowerCase("tr");
+// Leading zeros do not count either, so the PDF's "1-7 Aralık" and the Excel's "01-07 Aralık" are one row.
+const aggKey = r => [r.kanal, r.donem.replace(/\s+/g, "").replace(/(^|\D)0+(?=\d)/g, "$1"), r.date].join("|").toLocaleLowerCase("tr");
 const aggKanals = () => [...new Set(S.agg.map(r => r.kanal))].sort((a, b) => a.localeCompare(b, "tr"));
 const kanalHue = k => HUES[Math.max(0, aggKanals().indexOf(k)) % HUES.length];
 // Reads "Migros  27 Ekim-2 Kasım  06.11.2026 Cuma" rows. Each date ends a row: the words before the first digit
@@ -1812,6 +1813,63 @@ async function pdfText(file){
   } finally { doc.destroy(); }
   return lines.join("\n");
 }
+/* The calendar as an Excel file (.xlsx). An .xlsx is a zip of XML files; the phone's own DecompressionStream
+   unpacks it, so nothing is downloaded. Each column headed "… Dönemi" is a channel's periods and the column to its
+   right their payout dates; these come out as "Kanal dönem gg.aa.yyyy" lines for parseAgg. */
+async function unzipText(buf, want){
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let e = -1;
+  for(let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if(dv.getUint32(i, true) === 0x06054b50){ e = i; break; }
+  if(e < 0) throw new Error("zip");
+  const out = {}; let p = dv.getUint32(e + 16, true);
+  for(let n = dv.getUint16(e + 10, true); n > 0 && dv.getUint32(p, true) === 0x02014b50; n--){
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)), lo = dv.getUint32(p + 42, true);
+    p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+    if(!want(name)) continue;
+    const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u8.slice(start, start + size);
+    if(method === 0) out[name] = dec.decode(data);
+    else if(method === 8) out[name] = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  }
+  return out;
+}
+async function xlsxText(file){
+  const buf = await file.arrayBuffer();
+  if(new Uint8Array(buf, 0, 2).join() !== "80,75") throw new Error("xls");  // not a zip: the old .xls format
+  const files = await unzipText(buf, n => n === "xl/sharedStrings.xml" || /^xl\/worksheets\/[^/]+\.xml$/.test(n));
+  const xml = t => new DOMParser().parseFromString(t, "application/xml");
+  const texts = el => [...el.getElementsByTagName("t")].filter(t => !t.closest("rPh")).map(t => t.textContent).join("");
+  const shared = files["xl/sharedStrings.xml"] ? [...xml(files["xl/sharedStrings.xml"]).getElementsByTagName("si")].map(texts) : [];
+  const colNo = ref => [...ref.replace(/\d+$/, "")].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+  // an Excel day number (days since 30 Dec 1899) as gg.aa.yyyy
+  const serial = v => { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5); return `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`; };
+  const lines = [];
+  for(const name of Object.keys(files).filter(n => n.startsWith("xl/worksheets/")).sort()){
+    const grid = new Map();  // row -> col -> string | number
+    for(const c of xml(files[name]).getElementsByTagName("c")){
+      const ref = c.getAttribute("r") || "", t = c.getAttribute("t"), v = c.getElementsByTagName("v")[0];
+      const row = Number((ref.match(/\d+$/) || [0])[0]), col = colNo(ref);
+      let val = t === "inlineStr" ? texts(c) : v ? v.textContent : "";
+      if(t === "s") val = shared[Number(val)] ?? "";
+      else if(t !== "inlineStr" && t !== "str" && val !== "" && !isNaN(Number(val))) val = Number(val);
+      if(val === "" || !row) continue;
+      if(!grid.has(row)) grid.set(row, new Map());
+      grid.get(row).set(col, typeof val === "string" ? val.replace(/\s+/g, " ").trim() : val);
+    }
+    const rows = [...grid.keys()].sort((a, b) => a - b), heads = [];
+    const isHead = v => typeof v === "string" && /\s+dönemi$/.test(v.toLocaleLowerCase("tr"));
+    for(const r of rows) for(const [c, v] of grid.get(r)) if(isHead(v)) heads.push({r, c, kanal: v.replace(/\s+\S+$/, "").trim()});
+    if(!heads.length){ for(const r of rows) lines.push([...grid.get(r).entries()].sort((a, b) => a[0] - b[0]).map(x => x[1]).join("  ")); continue; }
+    for(const h of heads) for(const r of rows){
+      if(r <= h.r) continue;
+      const d = grid.get(r).get(h.c), when = grid.get(r).get(h.c + 1);
+      if(isHead(d)) break;  // the next table under this one
+      if(typeof d !== "string" || when == null) continue;
+      lines.push(`${h.kanal} ${d} ${typeof when === "number" ? serial(when) : when}`);
+    }
+  }
+  return lines.join("\n");
+}
 function aggRowHTML(r, t, edit){
   const d = daysBetween(t, r.date);
   const amt = r.amount != null ? `<small class="num">${tl(r.amount)}</small>` : "";
@@ -1821,7 +1879,7 @@ function aggRowHTML(r, t, edit){
   return `<div class="item${d < 0 ? " past" : ""}">${edit ? `<button class="main" type="button" data-act="agg-edit" data-id="${esc(r.id)}">${body}</button>` : `<div class="main">${body}</div>`}${right}</div>`;
 }
 function viewAgg(){
-  if(!S.agg.length) return `<div class="state"><h2>Henüz liste yok</h2>Yemek Sepeti, Migros, Trendyol gibi kanalların aylık ödeme takvimini PDF'den ya da metni yapıştırarak ekleyin.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="agg-import">Liste ekle</button></div></div>`;
+  if(!S.agg.length) return `<div class="state"><h2>Henüz liste yok</h2>Yemek Sepeti, Migros, Trendyol gibi kanalların aylık ödeme takvimini PDF ya da Excel dosyasından, ya da metni yapıştırarak ekleyin.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="agg-import">Liste ekle</button></div></div>`;
   const kanals = aggKanals();
   if(S.aggK && !kanals.includes(S.aggK)) S.aggK = "";
   const t = iso(todayDate()), q = S.iq.trim().toLocaleLowerCase("tr");
@@ -1845,8 +1903,8 @@ function openAggImport(){
   let fresh = [];
   openSheet(`
     <h3>Aggregator listesi ekle</h3>
-    <p class="lead">Ayın ödeme takvimi PDF'sini seçin ya da tablonun metnini yapıştırın. Kayıtlı satırlar tekrar eklenmez.</p>
-    <div class="field"><label for="agFile">PDF dosyası</label><input id="agFile" type="file" accept=".pdf,application/pdf,.txt,text/plain"></div>
+    <p class="lead">Ayın ödeme takvimini (PDF ya da Excel) seçin ya da tablonun metnini yapıştırın. Kayıtlı satırlar tekrar eklenmez.</p>
+    <div class="field"><label for="agFile">PDF ya da Excel dosyası</label><input id="agFile" type="file" accept=".pdf,application/pdf,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel,.txt,text/plain"></div>
     <div class="field"><label for="agTxt">veya metni yapıştırın</label><textarea id="agTxt" placeholder="Migros  27 Ekim-2 Kasım  06.11.2026 Cuma"></textarea></div>
     <p class="err" id="agErr"></p>
     <div id="agPrev"></div>
@@ -1868,9 +1926,13 @@ function openAggImport(){
       err.textContent = "Dosya okunuyor…"; prev.innerHTML = ""; add.disabled = true;
       try {
         const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-        show(isPdf ? await pdfText(f) : await f.text());
+        const isXl = /\.xlsx?$/i.test(f.name) || /spreadsheetml|ms-excel/.test(f.type);
+        show(isPdf ? await pdfText(f) : isXl ? await xlsxText(f) : await f.text());
       } catch(x){
-        err.textContent = x && x.message === "pdfjs" ? "PDF okuyucu yüklenemedi. İnternete bağlanıp tekrar deneyin ya da metni yapıştırın." : "Dosya okunamadı. Başka bir dosya seçin ya da metni yapıştırın.";
+        const m = x && x.message;
+        err.textContent = m === "pdfjs" ? "PDF okuyucu yüklenemedi. İnternete bağlanıp tekrar deneyin ya da metni yapıştırın."
+          : m === "xls" ? "Bu eski Excel biçimi (.xls) okunamıyor. Dosyayı .xlsx olarak kaydedip tekrar deneyin."
+          : "Dosya okunamadı. Başka bir dosya seçin ya da metni yapıştırın.";
       }
     };
     sh.querySelector("#agCancel").onclick = closeSheet;
