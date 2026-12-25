@@ -197,6 +197,9 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .kpamt{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px}
 .kpamt .rbtn{width:48px;height:auto}
 .kpamt input{font-weight:700}
+.kplink{border:0;background:none;color:var(--accent);font-weight:700;font-size:13px;min-height:44px;padding:0 0 0 12px;margin:-14px 0 -10px}
+.kplbl{display:flex;justify-content:space-between;align-items:center}
+.kpman[hidden]{display:none}
 .kpinfo{font-size:13px;color:var(--muted);margin:-4px 0 10px;line-height:1.5}
 .kpinfo b{color:var(--ink)}
 .kprows{border-top:1px solid var(--line);margin-bottom:12px}
@@ -513,7 +516,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 40;
+const APP_VERSION = 41;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1681,10 +1684,12 @@ function viewKartlar(){
   return h;
 }
 /* ---- Kartlar › Ödeme: what each card can still pay through the virtual POS ----
-   Kept on the card itself, so encrypted with it: limit, rate (commission % added on top of the payment) and
+   The commission % (added on top of the payment) comes from Kart oranları in Banka; rk is the picked line's id.
+   Kept on the card itself, so encrypted with it: limit, rk, rate (typed by hand, used when rk is empty) and
    pays [{id, a: amount paid, r: rate at that moment}]. The total to pay is S.banka.kartTop. */
 let kseg = "kart";
 const cents = n => Math.round(n * 100) / 100;
+const rateOf = c => { if(!c.rk) return c.rate ?? null; const x = S.banka.cards.find(y => y.id === c.rk); return x ? x.rate : null; };
 const payGross = p => cents(p.a * (1 + p.r / 100));
 const cardPaid = c => cents((c.pays || []).reduce((t, p) => t + p.a, 0));
 const cardFee = c => cents((c.pays || []).reduce((t, p) => t + payGross(p) - p.a, 0));
@@ -1717,10 +1722,10 @@ function viewKartOdeme(){
     </section>
     <div class="list kp" style="margin-top:12px">`;
   h += cardsByName().map(c => {
-    const p = cardPaid(c), net = netFor(cardLeft(c), c.rate);
-    const meta = [c.limit != null && `Limit ${fmtFull.format(c.limit)}`, c.rate != null && `%${fmtRate.format(c.rate)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
+    const p = cardPaid(c), net = netFor(cardLeft(c), rateOf(c)), rt = rateOf(c);
+    const meta = [c.limit != null && `Limit ${fmtFull.format(c.limit)}`, rt != null && `%${fmtRate.format(rt)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
     const amt = p ? `<span class="amt">${fmtFull.format(p)}${net >= 1 ? `<small>kalan ${fmtFull.format(net)}</small>` : ""}</span>`
-      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : `<span class="amt none">Limit gir</span>`;
+      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : `<span class="amt none">${c.limit == null ? "Limit gir" : "Oran seç"}</span>`;
     return `<button class="item${p ? " paid" : ""}" type="button" data-act="kp-open" data-id="${esc(c.id)}"><span class="check">${ICON.check}</span><span class="main"><span class="name">${esc(c.label)}</span><span class="meta">${meta}</span></span>${amt}</button>`;
   }).join("") + `</div>`;
   if(V.cards.some(c => c.limit != null || (c.pays || []).length) || top != null) h += `<p class="pinlink"><button type="button" data-act="kp-reset" style="min-height:44px">Listeyi sıfırla</button></p>`;
@@ -1755,16 +1760,19 @@ async function kartReset(el){
     if(await storeCards(V.cards.map(c => old.has(c.id) ? {...c, ...old.get(c.id)} : c))){ saveKartTop(top); render(); }
   });
 }
-function openKartPay(id){
+function openKartPay(id, keepAmt){
   const c0 = V.cards && V.cards.find(x => x.id === id); if(!c0) return;
+  const known = S.banka.cards.some(x => x.id === c0.rk) ? c0.rk : null;
   const cur = () => (V.cards || []).find(x => x.id === id) || c0;
   const row = (label, shown, copy) => copy ? `<div class="brow"><div class="bv"><span>${label}</span><b>${esc(shown)}</b></div><button class="rbtn" type="button" data-cp="${esc(copy)}" data-what="${label}" aria-label="${label} kopyala">${IC2.copy}</button></div>` : "";
   openSheet(`<div data-vault>
     <h3>${esc(c0.label)}</h3>
-    <div class="two">
       <div class="field"><label for="kpLimit">Limit</label><input id="kpLimit" data-money inputmode="decimal" autocomplete="off" placeholder="0,00" value="${amountInput(c0.limit)}"></div>
-      <div class="field"><label for="kpRate">Komisyon %</label><input id="kpRate" data-money data-dec="4" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,7221" value="${rateInput(c0.rate)}"></div>
-    </div>
+      <div class="field"><div class="kplbl"><label for="kpRk">Komisyon</label><button class="kplink" type="button" id="kpRates">Oranları düzenle</button></div><select id="kpRk">
+        ${!known && c0.rate == null && S.banka.cards.length ? `<option value="" selected>Seçin</option>` : ""}
+        ${S.banka.cards.map(x => `<option value="${esc(x.id)}" ${x.id === known ? "selected" : ""}>${esc(x.label)} · %${fmtRate.format(x.rate)}</option>`).join("")}
+        <option value="elle" ${!known && (c0.rate != null || !S.banka.cards.length) ? "selected" : ""}>Elle yaz</option></select></div>
+    <div class="field kpman" id="kpMan" hidden><label for="kpRate">Komisyon %</label><input id="kpRate" data-money data-dec="4" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,7221" value="${rateInput(c0.rate)}"></div>
     <div class="field"><label for="kpAmt">Ödenecek tutar</label><div class="kpamt"><input id="kpAmt" data-money inputmode="decimal" autocomplete="off" placeholder="0,00"><button class="rbtn" type="button" id="kpCopy" aria-label="Tutarı kopyala">${IC2.copy}</button></div></div>
     <p class="kpinfo" id="kpInfo"></p>
     <div class="kprows">${row("Kart sahibi", c0.holder, c0.holder)}${row("Kart numarası", fmtCardNo(c0.number), c0.number)}${row("Son kullanma", c0.exp, c0.exp)}${row("CVV", c0.cvv, c0.cvv)}</div>
@@ -1772,23 +1780,24 @@ function openKartPay(id){
     <div class="btns"><button class="btn primary" type="button" id="kpDone">Ödendi</button></div>
     <div class="kprows" id="kpPays" style="margin-top:12px"></div>
     <div class="btns"><button class="btn ghost" type="button" id="kpClose">Kapat</button></div></div>`, sh => {
-    const $s = q => sh.querySelector(q), lim = $s("#kpLimit"), rate = $s("#kpRate"), amt = $s("#kpAmt"), err = $s("#kpErr"), done = $s("#kpDone");
+    const $s = q => sh.querySelector(q), lim = $s("#kpLimit"), rate = $s("#kpRate"), pick = $s("#kpRk"), amt = $s("#kpAmt"), err = $s("#kpErr"), done = $s("#kpDone");
     const val = (el, d) => { const n = parseAmount(el.value, d); return n == null || Number.isNaN(n) ? null : n; };
     let typed = false, timer = null, dirty = false;
-    const now = () => ({...cur(), limit: val(lim), rate: val(rate, 4)});
+    const now = () => ({...cur(), limit: val(lim), rk: pick.value && pick.value !== "elle" ? pick.value : null, rate: pick.value ? val(rate, 4) : null});
     const fill = () => {
-      const c = now(), net = netFor(cardLeft(c), c.rate);
+      const c = now(), rt = rateOf(c), net = netFor(cardLeft(c), rt);
+      $s("#kpMan").hidden = pick.value !== "elle";
       if(!typed) amt.value = amt.dataset.prev = net ? amountInput(net) : "";
-      const a = val(amt), over = a && c.rate != null && cardLeft(c) != null && payGross({a, r: c.rate}) > cardLeft(c);
-      $s("#kpInfo").innerHTML = a && c.rate != null ? `Karttan çekilecek <b>${fmtFull.format(payGross({a, r: c.rate}))}</b> · komisyon <b>${fmtFull.format(cents(payGross({a, r: c.rate}) - a))}</b>${over ? `<br><b style="color:var(--late)">Limiti aşıyor. En çok ${fmtFull.format(net)}</b>` : ""}` : "";
+      const a = val(amt), over = a && rt != null && cardLeft(c) != null && payGross({a, r: rt}) > cardLeft(c);
+      $s("#kpInfo").innerHTML = a && rt != null ? `Karttan çekilecek <b>${fmtFull.format(payGross({a, r: rt}))}</b> · komisyon <b>${fmtFull.format(cents(payGross({a, r: rt}) - a))}</b>${over ? `<br><b style="color:var(--late)">Limiti aşıyor. En çok ${fmtFull.format(net)}</b>` : ""}` : "";
       delete done.dataset.ok; done.textContent = "Ödendi"; err.textContent = "";
     };
     const pays = () => { $s("#kpPays").innerHTML = (cur().pays || []).map(p => `<div class="brow"><div class="bv"><span>Ödendi · komisyon ${fmtFull.format(cents(payGross(p) - p.a))}</span><b>${fmtFull.format(p.a)}</b></div><button class="undo" type="button" data-undo="${esc(p.id)}">Geri al</button></div>`).join(""); $s("#kpPays").hidden = !(cur().pays || []).length; };
     // limit and rate save themselves
     const flush = async () => {
       clearTimeout(timer); if(!dirty) return true;
-      dirty = false; const {limit, rate: r} = now();
-      const ok = await patchCard(id, () => ({limit, rate: r}));
+      dirty = false; const {limit, rk, rate: r} = now();
+      const ok = await patchCard(id, () => ({limit, rk, rate: r}));
       if(ok) render(); else { dirty = true; err.textContent = dbErr(); }
       return ok;
     };
@@ -1796,6 +1805,12 @@ function openKartPay(id){
       el.addEventListener("input", () => { dirty = true; typed = false; clearTimeout(timer); timer = setTimeout(flush, 300); setTimeout(fill, 0); });
       el.addEventListener("change", flush);
     });
+    pick.addEventListener("change", () => { dirty = true; typed = false; fill(); flush(); if(pick.value === "elle") rate.focus(); });
+    $s("#kpRates").onclick = async () => {
+      if(!(await flush())) return;
+      const keep = typed ? val(amt) : null;
+      openCardRates(() => { if(V.cards) openKartPay(id, keep); else closeSheet(); });
+    };
     amt.addEventListener("input", () => { typed = true; setTimeout(fill, 0); });
     $s("#kpCopy").onclick = () => { const a = val(amt); if(a) copyQuiet(plainAmount(a), "Tutar"); };
     sh.addEventListener("click", async e => {
@@ -1805,20 +1820,21 @@ function openKartPay(id){
       typed = false; pays(); fill(); render();
     });
     done.onclick = async () => {
-      const a = val(amt), c = now(), left = cardLeft(c);
+      const a = val(amt), c = now(), rt = rateOf(c), left = cardLeft(c);
       if(!a){ err.textContent = "Ödenen tutarı yazın."; return; }
-      if(c.rate == null){ err.textContent = "Komisyon oranını yazın; komisyon yoksa 0 yazın."; return; }
-      if(left != null && payGross({a, r: c.rate}) > left && !done.dataset.ok){ done.dataset.ok = "1"; done.textContent = "Limiti aşıyor. Yine de kaydet"; return; }
+      if(rt == null){ err.textContent = pick.value ? "Komisyon oranını yazın; komisyon yoksa 0 yazın." : "Komisyonu seçin."; return; }
+      if(left != null && payGross({a, r: rt}) > left && !done.dataset.ok){ done.dataset.ok = "1"; done.textContent = "Limiti aşıyor. Yine de kaydet"; return; }
       done.disabled = true;
-      const p = {id: newId(), a, r: c.rate};
+      const p = {id: newId(), a, r: rt};
       dirty = false; clearTimeout(timer);
-      const ok = await patchCard(id, x => ({limit: c.limit, rate: c.rate, pays: [...(x.pays || []), p]}));
+      const ok = await patchCard(id, x => ({limit: c.limit, rk: c.rk, rate: c.rate, pays: [...(x.pays || []), p]}));
       done.disabled = false;
       if(!ok){ dirty = true; err.textContent = dbErr(); return; }
       closeSheet(); render();
       toast(`${fmtFull.format(a)} ödendi`, "Geri al", async () => { if(V.cards && await patchCard(id, x => ({pays: (x.pays || []).filter(y => y.id !== p.id)}))) render(); });
     };
     $s("#kpClose").onclick = closeSheet;
+    if(keepAmt){ typed = true; amt.value = amountInput(keepAmt); }
     pays(); fill();
   });
 }
