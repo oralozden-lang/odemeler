@@ -199,7 +199,13 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .kpamt input{font-weight:700}
 .kplink{border:0;background:none;color:var(--accent);font-weight:700;font-size:13px;min-height:44px;padding:0 0 0 12px;margin:-14px 0 -10px}
 .kplbl{display:flex;justify-content:space-between;align-items:center}
-.kpman[hidden]{display:none}
+.kpman[hidden],.kpsug[hidden]{display:none}
+.kpsug{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;font-size:13px;color:var(--muted)}
+.kpsug span{flex:1;min-width:0}
+.kpsug b{display:block;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.kpsug button{border:1px solid var(--line);background:var(--surface-2);color:var(--accent);border-radius:10px;min-height:44px;padding:0 14px;font-weight:700;font-size:13px}
+.kpsug button.lnk{border:0;background:none;padding:0 4px;color:var(--muted)}
+.kpsug select{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0 10px;font-size:14px;color:var(--muted)}
 .kpinfo{font-size:13px;color:var(--muted);margin:-4px 0 10px;line-height:1.5}
 .kpinfo b{color:var(--ink)}
 .kprows{border-top:1px solid var(--line);margin-bottom:12px}
@@ -516,7 +522,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 41;
+const APP_VERSION = 42;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1702,6 +1708,21 @@ function netFor(left, rate){
   while(n > 0 && payGross({a: n, r: rate}) > left + 1e-9) n = cents(n - 0.01);
   return n;
 }
+/* a card's limit frees up by what was paid off it: suggest the latest amount marked paid (last 30 days) for the
+   Yaklaşan item of the same name, or of the name picked once for this card (src) */
+const nameKey = t => String(t || "").toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/[^\p{L}\p{N}]/gu, "");
+function recentPaid(){
+  const out = new Map(), today = iso(todayDate());
+  for(const m of Object.values(S.months)) for(const [id, x] of Object.entries((m && m.paid) || {})){
+    const it = S.items.find(i => i.id === id), a = x && numOrNull(x.amount);
+    if(!it || !(a > 0) || !isDate(x.at)) continue;
+    const d = daysBetween(x.at, today); if(!(d >= 0 && d <= 30)) continue;
+    const k = nameKey(it.name), old = out.get(k);
+    if(!old || x.at > old.at) out.set(k, {name: it.name, a, at: x.at});
+  }
+  return out;
+}
+const limitHint = (c, paid = recentPaid()) => paid.get(nameKey(c.src || c.label)) || null;
 const cardsByName = () => V.cards.slice().sort((a, b) => a.label.localeCompare(b.label, "tr"));
 async function storeCards(cards){
   const prev = V.cards; if(!prev) return false;
@@ -1713,7 +1734,7 @@ async function storeCards(cards){
 const patchCard = (id, fn) => storeCards((V.cards || []).map(c => c.id === id ? {...c, ...fn(c)} : c));
 function viewKartOdeme(){
   const paid = cents(V.cards.reduce((t, c) => t + cardPaid(c), 0)), fee = cents(V.cards.reduce((t, c) => t + cardFee(c), 0));
-  const top = S.banka.kartTop, left = top == null ? null : cents(top - paid);
+  const recent = recentPaid(), top = S.banka.kartTop, left = top == null ? null : cents(top - paid);
   let h = `<section class="hero">
       <div class="split"><div><span class="lbl">Ödenen</span><b class="big" id="kpPaid">${fmtFull.format(paid)}</b></div>
       ${left == null ? "" : `<div><span class="lbl">${left < 0 ? "Fazla" : "Kalan"}</span><b class="big" id="kpLeft">${fmtFull.format(Math.abs(left))}</b></div>`}</div>
@@ -1725,7 +1746,7 @@ function viewKartOdeme(){
     const p = cardPaid(c), net = netFor(cardLeft(c), rateOf(c)), rt = rateOf(c);
     const meta = [c.limit != null && `Limit ${fmtFull.format(c.limit)}`, rt != null && `%${fmtRate.format(rt)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
     const amt = p ? `<span class="amt">${fmtFull.format(p)}${net >= 1 ? `<small>kalan ${fmtFull.format(net)}</small>` : ""}</span>`
-      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : `<span class="amt none">${c.limit == null ? "Limit gir" : "Oran seç"}</span>`;
+      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : c.limit == null && limitHint(c, recent) ? `<span class="amt none">${fmtFull.format(limitHint(c, recent).a)}<small>öneri</small></span>` : `<span class="amt none">${c.limit == null ? "Limit gir" : "Oran seç"}</span>`;
     return `<button class="item${p ? " paid" : ""}" type="button" data-act="kp-open" data-id="${esc(c.id)}"><span class="check">${ICON.check}</span><span class="main"><span class="name">${esc(c.label)}</span><span class="meta">${meta}</span></span>${amt}</button>`;
   }).join("") + `</div>`;
   if(V.cards.some(c => c.limit != null || (c.pays || []).length) || top != null) h += `<p class="pinlink"><button type="button" data-act="kp-reset" style="min-height:44px">Listeyi sıfırla</button></p>`;
@@ -1768,6 +1789,7 @@ function openKartPay(id, keepAmt){
   openSheet(`<div data-vault>
     <h3>${esc(c0.label)}</h3>
       <div class="field"><label for="kpLimit">Limit</label><input id="kpLimit" data-money inputmode="decimal" autocomplete="off" placeholder="0,00" value="${amountInput(c0.limit)}"></div>
+      <div class="kpsug" id="kpSug" hidden></div>
       <div class="field"><div class="kplbl"><label for="kpRk">Komisyon</label><button class="kplink" type="button" id="kpRates">Oranları düzenle</button></div><select id="kpRk">
         ${!known && c0.rate == null && S.banka.cards.length ? `<option value="" selected>Seçin</option>` : ""}
         ${S.banka.cards.map(x => `<option value="${esc(x.id)}" ${x.id === known ? "selected" : ""}>${esc(x.label)} · %${fmtRate.format(x.rate)}</option>`).join("")}
@@ -1793,6 +1815,21 @@ function openKartPay(id, keepAmt){
       delete done.dataset.ok; done.textContent = "Ödendi"; err.textContent = "";
     };
     const pays = () => { $s("#kpPays").innerHTML = (cur().pays || []).map(p => `<div class="brow"><div class="bv"><span>Ödendi · komisyon ${fmtFull.format(cents(payGross(p) - p.a))}</span><b>${fmtFull.format(p.a)}</b></div><button class="undo" type="button" data-undo="${esc(p.id)}">Geri al</button></div>`).join(""); $s("#kpPays").hidden = !(cur().pays || []).length; };
+    const sug = () => {
+      const box = $s("#kpSug"), c = cur(), all = recentPaid(), h = limitHint(c, all), mine = nameKey(c.src || c.label);
+      if(h) box.innerHTML = val(lim) === h.a ? "" : `<span>${c.src ? esc(h.name) : "Yaklaşan"} · ${fmtDay.format(parseISO(h.at))} ödendi<b>${fmtFull.format(h.a)}</b></span>${c.src ? `<button class="lnk" type="button" id="kpSrcX">Değiştir</button>` : ""}<button type="button" id="kpUse">Kullan</button>`;
+      else if(!c.src && S.items.some(i => nameKey(i.name) === mine)) box.innerHTML = "";  // matched, not paid lately
+      else box.innerHTML = all.size ? `<select id="kpSrc" aria-label="Yaklaşan'dan al"><option value="">Yaklaşan'dan al…</option>${[...all.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")).map(x => `<option value="${esc(x.name)}">${esc(x.name)} · ${fmtFull.format(x.a)}</option>`).join("")}</select>` : "";
+      box.hidden = !box.innerHTML;
+    };
+    const setSrc = async v => { if(!(await flush())) return; if(await patchCard(id, () => ({src: v}))){ sug(); render(); } else err.textContent = dbErr(); };
+    $s("#kpSug").addEventListener("click", e => {
+      if(e.target.id === "kpSrcX") setSrc("");
+      if(e.target.id !== "kpUse") return;
+      const h = limitHint(cur()); if(!h) return;
+      lim.value = lim.dataset.prev = amountInput(h.a); dirty = true; typed = false; fill(); sug(); flush();
+    });
+    $s("#kpSug").addEventListener("change", e => { if(e.target.id === "kpSrc" && e.target.value) setSrc(e.target.value); });
     // limit and rate save themselves
     const flush = async () => {
       clearTimeout(timer); if(!dirty) return true;
@@ -1803,6 +1840,7 @@ function openKartPay(id, keepAmt){
     };
     [lim, rate].forEach(el => {
       el.addEventListener("input", () => { dirty = true; typed = false; clearTimeout(timer); timer = setTimeout(flush, 300); setTimeout(fill, 0); });
+      el.addEventListener("input", () => { if(el === lim) setTimeout(sug, 0); });
       el.addEventListener("change", flush);
     });
     pick.addEventListener("change", () => { dirty = true; typed = false; fill(); flush(); if(pick.value === "elle") rate.focus(); });
@@ -1835,7 +1873,7 @@ function openKartPay(id, keepAmt){
     };
     $s("#kpClose").onclick = closeSheet;
     if(keepAmt){ typed = true; amt.value = amountInput(keepAmt); }
-    pays(); fill();
+    pays(); fill(); sug();
   });
 }
 async function copyQuiet(v, what){
