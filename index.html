@@ -188,6 +188,20 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .copyall{display:flex;align-items:center;justify-content:center;gap:6px;margin:6px 0 8px}
 .copyall svg{width:18px;height:18px}
 .pinlink{text-align:center;margin:14px 0}
+.kp .item{width:100%;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:inherit}
+.kp .item:first-child{border-top:0}
+.kp .item.paid .name{text-decoration:none;color:var(--ink)}
+.kp .item.paid .amt{color:var(--ok)}
+.kp .item .amt.none{color:var(--muted);font-weight:600;font-size:13px}
+.kptop{border:0;background:rgba(255,255,255,.08);color:var(--hero-ink);border-radius:10px;min-height:44px;padding:0 12px;font-size:13px;font-weight:700}
+.kpamt{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px}
+.kpamt .rbtn{width:48px;height:auto}
+.kpamt input{font-weight:700}
+.kpinfo{font-size:13px;color:var(--muted);margin:-4px 0 10px;line-height:1.5}
+.kpinfo b{color:var(--ink)}
+.kprows{border-top:1px solid var(--line);margin-bottom:12px}
+.kprows .rbtn{width:44px;height:44px}
+.kprows .undo{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;min-height:44px;padding:0 12px;font-size:12.5px;font-weight:700;color:var(--muted)}
 .pinlink button{border:0;background:none;color:var(--muted);font-weight:700;text-decoration:underline;font-size:13px}
 .cobox{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 14px;margin-bottom:12px}
 .cobox span{display:grid;gap:1px;min-width:0}
@@ -499,7 +513,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 39;
+const APP_VERSION = 40;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1478,7 +1492,7 @@ function viewBilgiler(){
   return bar + (seg === "genel" ? viewGenel() : seg === "kart" ? viewKartlar() : seg === "agg" ? viewAgg() : seg === "banka" ? viewBanka() : viewSubeler());
 }
 function setBseg(seg){
-  if(S.bseg === "kart" && seg !== "kart") lockVault();
+  if(S.bseg === "kart" && seg !== "kart") idleLock();
   S.bseg = seg; S.iq = ""; S.aggAll = false; render(); window.scrollTo(0, 0);
 }
 
@@ -1536,10 +1550,11 @@ function openGeneralEditor(id){
 
 /* ---- Kartlar: encrypted with a 6-digit PIN ----
    The cards are stored only as AES-GCM ciphertext (S.vault), under a key derived from the PIN with PBKDF2.
-   Unlocking keeps the key and the cards in memory (V) until it locks again: leaving the section,
-   the app going to the background, or 3 minutes without a touch. A forgotten PIN cannot be recovered. */
+   Without the app's fingerprint lock, they lock again on leaving the section, on going to the background, or after
+   3 minutes without a touch. With it, the PIN is asked once: the key (non-extractable) is then kept in this phone's
+   IndexedDB, never in the backup, and the cards open together with the app. A forgotten PIN cannot be recovered. */
 const VAULT_ITER = 600000, LOCK_MS = 3 * 60 * 1000, PIN_FAIL_KEY = "odemeler.pin";
-const V = {key: null, salt: null, cards: null, timer: null};
+const V = {key: null, salt: null, cards: null, timer: null, keep: false};
 const b64 = buf => { let s = ""; for(const x of new Uint8Array(buf)) s += String.fromCharCode(x); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function cleanVault(v){
@@ -1556,21 +1571,60 @@ async function sealVault(){
   const ct = await crypto.subtle.encrypt({name: "AES-GCM", iv}, V.key, new TextEncoder().encode(JSON.stringify(V.cards)));
   return {v: 1, iter: VAULT_ITER, salt: b64(V.salt), iv: b64(iv), ct: b64(ct)};
 }
-async function saveVault(){
-  const prev = S.vault;
-  S.vault = await sealVault();
-  if(!persist()){ S.vault = prev; return false; }
-  return true;
+let saveQ = Promise.resolve();  // one save at a time, so an older one never lands on top of a newer one
+function saveVault(){
+  return saveQ = saveQ.then(async () => {
+    if(!V.key) return false;
+    const prev = S.vault;
+    S.vault = await sealVault();
+    if(!persist()){ S.vault = prev; return false; }
+    return true;
+  }).catch(() => false);
+}
+/* the remembered key: {key, salt}, only while the fingerprint lock is on */
+function keyStore(mode, fn){
+  return new Promise((ok, no) => {
+    const q = indexedDB.open("odemeler-kasa", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("k");
+    q.onerror = () => no(q.error);
+    q.onsuccess = () => {
+      const db = q.result, tx = db.transaction("k", mode), rq = fn(tx.objectStore("k"));
+      tx.oncomplete = () => { db.close(); ok(rq.result); };
+      tx.onerror = tx.onabort = () => { db.close(); no(tx.error); };
+    };
+  });
+}
+async function rememberKey(){
+  if(!V.key || !lockCfg()) return;
+  try { await keyStore("readwrite", st => st.put({key: V.key, salt: b64(V.salt)}, "kart")); V.keep = true; clearTimeout(V.timer); } catch(e){}
+}
+async function forgetKey(){ V.keep = false; try { await keyStore("readwrite", st => st.delete("kart")); } catch(e){} }
+async function readVault(key){
+  const v = S.vault, cards = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: unb64(v.iv)}, key, unb64(v.ct))));
+  return Array.isArray(cards) ? cards : [];
+}
+// after the app itself is opened: the cards open too, if the PIN was given once on this phone
+async function autoOpenVault(){
+  if(V.key || !S.vault || !lockCfg()) return;
+  try {
+    const k = await keyStore("readonly", st => st.get("kart"));
+    if(!k || !S.vault || k.salt !== S.vault.salt) return;  // another PIN (restored backup): ask for it
+    const cards = await readVault(k.key);
+    if(V.key || document.body.classList.contains("locked")) return;
+    V.key = k.key; V.salt = unb64(k.salt); V.cards = cards; V.keep = true;
+    if(S.tab === "bilgiler" && S.bseg === "kart") render();
+  } catch(e){}
 }
 function lockVault(){
   if(!V.key && !V.cards) return;
-  V.key = V.salt = V.cards = null; clearTimeout(V.timer);
+  V.key = V.salt = V.cards = null; V.keep = false; clearTimeout(V.timer);
   if($(".overlay [data-vault]")) closeSheet();
   if(S.tab === "bilgiler" && S.bseg === "kart") render();
 }
-function touchVault(){ if(V.key){ clearTimeout(V.timer); V.timer = setTimeout(() => { lockVault(); toast("Kartlar kilitlendi"); }, LOCK_MS); } }
+const idleLock = () => { if(!V.keep) lockVault(); };
+function touchVault(){ if(V.key && !V.keep){ clearTimeout(V.timer); V.timer = setTimeout(() => { lockVault(); toast("Kartlar kilitlendi"); }, LOCK_MS); } }
 ["pointerdown", "keydown", "input"].forEach(t => document.addEventListener(t, touchVault, {passive: true}));
-document.addEventListener("visibilitychange", () => { if(document.hidden) lockVault(); });
+document.addEventListener("visibilitychange", () => { if(document.hidden) idleLock(); });
 function pinWait(){ try { const w = JSON.parse(localStorage.getItem(PIN_FAIL_KEY) || "{}"); return w.until && w.until > Date.now() ? Math.ceil((w.until - Date.now()) / 1000) : 0; } catch(e){ return 0; } }
 function pinFailed(){
   try {
@@ -1595,7 +1649,7 @@ function viewKartlar(){
     const wait = pinWait();
     return `<div class="pinbox">
       <h2>Kartlar kilitli</h2>
-      <p>Açmak için 6 haneli PIN'i girin. 3 dakika dokunulmazsa ya da uygulamadan çıkınca yeniden kilitlenir.</p>
+      <p>Açmak için 6 haneli PIN'i girin. ${lockCfg() ? "Bu telefonda bir kez yeterli; sonra parmak iziyle birlikte açılır." : "3 dakika dokunulmazsa ya da uygulamadan çıkınca yeniden kilitlenir."}</p>
       ${pinInput("pinIn", "PIN")}
       <p class="err" id="pinErr">${wait ? `Çok fazla yanlış deneme. ${wait} saniye bekleyin.` : ""}</p>
       <button class="btn primary wide" type="button" data-act="vault-open">Kilidi aç</button>
@@ -1605,9 +1659,11 @@ function viewKartlar(){
   const q = S.iq.trim().toLocaleLowerCase("tr");
   const list = V.cards.slice().sort((a, b) => a.label.localeCompare(b.label, "tr"))
     .filter(c => !q || [c.label, c.holder, c.note, c.number.slice(-4)].join(" ").toLocaleLowerCase("tr").includes(q));
-  let h = `<div class="vaultbar"><span>🔓 Açık · 3 dk dokunulmazsa kilitlenir</span><button type="button" data-act="vault-lock">Kilitle</button></div>`;
+  let h = V.keep ? "" : `<div class="vaultbar"><span>🔓 Açık · 3 dk dokunulmazsa kilitlenir</span><button type="button" data-act="vault-lock">Kilitle</button></div>`;
   if(!V.cards.length) return h + `<div class="state"><h2>Henüz kart yok</h2>Kartlarınızı + ile ekleyin.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="card-new">Kart ekle</button></div></div>
     <p class="pinlink"><button type="button" data-act="pin-change">PIN'i değiştir</button></p>`;
+  h += `<div class="seg" role="group" aria-label="Kart görünümü" style="margin:${V.keep ? 14 : 0}px 0 12px">${[["kart", "Kartlar"], ["odeme", "Ödeme"]].map(([k, t]) => `<button type="button" data-act="kseg" data-seg="${k}" aria-pressed="${kseg === k}">${t}</button>`).join("")}</div>`;
+  if(kseg === "odeme") return h + viewKartOdeme();
   h += `<label class="search" for="iq">${ICON.search}<input id="iq" type="search" placeholder="Kart adı, sahibi, son 4 hane" value="${esc(S.iq)}" autocomplete="off"></label>`;
   if(!list.length) h += `<div class="state"><h2>Sonuç yok</h2>Farklı bir kelimeyle arayın.</div>`;
   const row = (label, shown, copy, what) => `<div class="brow"><div class="bv"><span>${label}</span><b>${esc(shown)}</b></div><span class="ract"><button class="rbtn" type="button" data-act="card-copy" data-v="${esc(copy)}" data-what="${esc(what)}" aria-label="${esc(what)} kopyala">${IC2.copy}</button></span></div>`;
@@ -1624,6 +1680,148 @@ function viewKartlar(){
     <p class="pinlink"><button type="button" data-act="pin-change">PIN'i değiştir</button></p>`;
   return h;
 }
+/* ---- Kartlar › Ödeme: what each card can still pay through the virtual POS ----
+   Kept on the card itself, so encrypted with it: limit, rate (commission % added on top of the payment) and
+   pays [{id, a: amount paid, r: rate at that moment}]. The total to pay is S.banka.kartTop. */
+let kseg = "kart";
+const cents = n => Math.round(n * 100) / 100;
+const payGross = p => cents(p.a * (1 + p.r / 100));
+const cardPaid = c => cents((c.pays || []).reduce((t, p) => t + p.a, 0));
+const cardFee = c => cents((c.pays || []).reduce((t, p) => t + payGross(p) - p.a, 0));
+const cardLeft = c => c.limit == null ? null : cents(c.limit - (c.pays || []).reduce((t, p) => t + payGross(p), 0));
+// the most that still fits, rounded down so that with the commission it never passes the limit
+function netFor(left, rate){
+  if(left == null || rate == null) return null;
+  if(left <= 0) return 0;
+  let n = Math.floor(left / (1 + rate / 100) * 100 + 1e-6) / 100;
+  while(n > 0 && payGross({a: n, r: rate}) > left + 1e-9) n = cents(n - 0.01);
+  return n;
+}
+const cardsByName = () => V.cards.slice().sort((a, b) => a.label.localeCompare(b.label, "tr"));
+async function storeCards(cards){
+  const prev = V.cards; if(!prev) return false;
+  V.cards = cards;
+  if(await saveVault()) return true;
+  if(V.cards === cards) V.cards = prev;
+  return false;
+}
+const patchCard = (id, fn) => storeCards((V.cards || []).map(c => c.id === id ? {...c, ...fn(c)} : c));
+function viewKartOdeme(){
+  const paid = cents(V.cards.reduce((t, c) => t + cardPaid(c), 0)), fee = cents(V.cards.reduce((t, c) => t + cardFee(c), 0));
+  const top = S.banka.kartTop, left = top == null ? null : cents(top - paid);
+  let h = `<section class="hero">
+      <div class="split"><div><span class="lbl">Ödenen</span><b class="big" id="kpPaid">${fmtFull.format(paid)}</b></div>
+      ${left == null ? "" : `<div><span class="lbl">${left < 0 ? "Fazla" : "Kalan"}</span><b class="big" id="kpLeft">${fmtFull.format(Math.abs(left))}</b></div>`}</div>
+      <div class="row2"><span>Komisyon <b id="kpFee">${fmtFull.format(fee)}</b></span></div>
+      <button class="kptop" type="button" data-act="kp-top">${top == null ? "Ödenecek toplamı yaz" : `Ödenecek ${fmtFull.format(top)}`}</button>
+    </section>
+    <div class="list kp" style="margin-top:12px">`;
+  h += cardsByName().map(c => {
+    const p = cardPaid(c), net = netFor(cardLeft(c), c.rate);
+    const meta = [c.limit != null && `Limit ${fmtFull.format(c.limit)}`, c.rate != null && `%${fmtRate.format(c.rate)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
+    const amt = p ? `<span class="amt">${fmtFull.format(p)}${net >= 1 ? `<small>kalan ${fmtFull.format(net)}</small>` : ""}</span>`
+      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : `<span class="amt none">Limit gir</span>`;
+    return `<button class="item${p ? " paid" : ""}" type="button" data-act="kp-open" data-id="${esc(c.id)}"><span class="check">${ICON.check}</span><span class="main"><span class="name">${esc(c.label)}</span><span class="meta">${meta}</span></span>${amt}</button>`;
+  }).join("") + `</div>`;
+  if(V.cards.some(c => c.limit != null || (c.pays || []).length) || top != null) h += `<p class="pinlink"><button type="button" data-act="kp-reset" style="min-height:44px">Listeyi sıfırla</button></p>`;
+  return h;
+}
+function saveKartTop(v){
+  const before = S.banka; S.banka = {...S.banka, kartTop: v};
+  if(!persist()){ S.banka = before; return false; }
+  return true;
+}
+function openKartTop(){
+  openSheet(`<h3>Ödenecek toplam</h3>
+    <div class="field"><label for="ktV">Kartlardan ödenecek toplam tutar</label><input id="ktV" data-money inputmode="decimal" autocomplete="off" value="${amountInput(S.banka.kartTop)}" placeholder="0,00" autofocus></div>
+    <p class="err" id="ktErr"></p>
+    <div class="btns"><button class="btn primary" type="button" id="ktSave">Kaydet</button><button class="btn ghost" type="button" id="ktCancel">Vazgeç</button></div>`, sh => {
+    sh.querySelector("#ktCancel").onclick = closeSheet;
+    sh.querySelector("#ktSave").onclick = () => {
+      const v = parseAmount(sh.querySelector("#ktV").value);
+      if(Number.isNaN(v)){ sh.querySelector("#ktErr").textContent = "Tutarı kontrol edin."; return; }
+      if(!saveKartTop(v || null)){ sh.querySelector("#ktErr").textContent = dbErr(); return; }
+      closeSheet(); render();
+    };
+  });
+}
+async function kartReset(el){
+  if(el.dataset.confirm !== "1"){ el.dataset.confirm = "1"; el.textContent = "Limitler ve ödemeler silinecek. Onaylamak için tekrar dokunun"; return; }
+  const old = new Map(V.cards.map(c => [c.id, {limit: c.limit, pays: c.pays}])), top = S.banka.kartTop;
+  if(!(await storeCards(V.cards.map(({limit, pays, ...c}) => c)))){ toast(dbErr()); return; }
+  saveKartTop(null); render();
+  toast("Liste sıfırlandı", "Geri al", async () => {
+    if(!V.cards) return;
+    if(await storeCards(V.cards.map(c => old.has(c.id) ? {...c, ...old.get(c.id)} : c))){ saveKartTop(top); render(); }
+  });
+}
+function openKartPay(id){
+  const c0 = V.cards && V.cards.find(x => x.id === id); if(!c0) return;
+  const cur = () => (V.cards || []).find(x => x.id === id) || c0;
+  const row = (label, shown, copy) => copy ? `<div class="brow"><div class="bv"><span>${label}</span><b>${esc(shown)}</b></div><button class="rbtn" type="button" data-cp="${esc(copy)}" data-what="${label}" aria-label="${label} kopyala">${IC2.copy}</button></div>` : "";
+  openSheet(`<div data-vault>
+    <h3>${esc(c0.label)}</h3>
+    <div class="two">
+      <div class="field"><label for="kpLimit">Limit</label><input id="kpLimit" data-money inputmode="decimal" autocomplete="off" placeholder="0,00" value="${amountInput(c0.limit)}"></div>
+      <div class="field"><label for="kpRate">Komisyon %</label><input id="kpRate" data-money data-dec="4" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,7221" value="${rateInput(c0.rate)}"></div>
+    </div>
+    <div class="field"><label for="kpAmt">Ödenecek tutar</label><div class="kpamt"><input id="kpAmt" data-money inputmode="decimal" autocomplete="off" placeholder="0,00"><button class="rbtn" type="button" id="kpCopy" aria-label="Tutarı kopyala">${IC2.copy}</button></div></div>
+    <p class="kpinfo" id="kpInfo"></p>
+    <div class="kprows">${row("Kart sahibi", c0.holder, c0.holder)}${row("Kart numarası", fmtCardNo(c0.number), c0.number)}${row("Son kullanma", c0.exp, c0.exp)}${row("CVV", c0.cvv, c0.cvv)}</div>
+    <p class="err" id="kpErr" role="alert"></p>
+    <div class="btns"><button class="btn primary" type="button" id="kpDone">Ödendi</button></div>
+    <div class="kprows" id="kpPays" style="margin-top:12px"></div>
+    <div class="btns"><button class="btn ghost" type="button" id="kpClose">Kapat</button></div></div>`, sh => {
+    const $s = q => sh.querySelector(q), lim = $s("#kpLimit"), rate = $s("#kpRate"), amt = $s("#kpAmt"), err = $s("#kpErr"), done = $s("#kpDone");
+    const val = (el, d) => { const n = parseAmount(el.value, d); return n == null || Number.isNaN(n) ? null : n; };
+    let typed = false, timer = null, dirty = false;
+    const now = () => ({...cur(), limit: val(lim), rate: val(rate, 4)});
+    const fill = () => {
+      const c = now(), net = netFor(cardLeft(c), c.rate);
+      if(!typed) amt.value = amt.dataset.prev = net ? amountInput(net) : "";
+      const a = val(amt), over = a && c.rate != null && cardLeft(c) != null && payGross({a, r: c.rate}) > cardLeft(c);
+      $s("#kpInfo").innerHTML = a && c.rate != null ? `Karttan çekilecek <b>${fmtFull.format(payGross({a, r: c.rate}))}</b> · komisyon <b>${fmtFull.format(cents(payGross({a, r: c.rate}) - a))}</b>${over ? `<br><b style="color:var(--late)">Limiti aşıyor. En çok ${fmtFull.format(net)}</b>` : ""}` : "";
+      delete done.dataset.ok; done.textContent = "Ödendi"; err.textContent = "";
+    };
+    const pays = () => { $s("#kpPays").innerHTML = (cur().pays || []).map(p => `<div class="brow"><div class="bv"><span>Ödendi · komisyon ${fmtFull.format(cents(payGross(p) - p.a))}</span><b>${fmtFull.format(p.a)}</b></div><button class="undo" type="button" data-undo="${esc(p.id)}">Geri al</button></div>`).join(""); $s("#kpPays").hidden = !(cur().pays || []).length; };
+    // limit and rate save themselves
+    const flush = async () => {
+      clearTimeout(timer); if(!dirty) return true;
+      dirty = false; const {limit, rate: r} = now();
+      const ok = await patchCard(id, () => ({limit, rate: r}));
+      if(ok) render(); else { dirty = true; err.textContent = dbErr(); }
+      return ok;
+    };
+    [lim, rate].forEach(el => {
+      el.addEventListener("input", () => { dirty = true; typed = false; clearTimeout(timer); timer = setTimeout(flush, 300); setTimeout(fill, 0); });
+      el.addEventListener("change", flush);
+    });
+    amt.addEventListener("input", () => { typed = true; setTimeout(fill, 0); });
+    $s("#kpCopy").onclick = () => { const a = val(amt); if(a) copyQuiet(plainAmount(a), "Tutar"); };
+    sh.addEventListener("click", async e => {
+      const cp = e.target.closest("[data-cp]"); if(cp){ copyQuiet(cp.dataset.cp, cp.dataset.what); return; }
+      const un = e.target.closest("[data-undo]"); if(!un) return;
+      if(!(await patchCard(id, c => ({pays: (c.pays || []).filter(p => p.id !== un.dataset.undo)})))){ err.textContent = dbErr(); return; }
+      typed = false; pays(); fill(); render();
+    });
+    done.onclick = async () => {
+      const a = val(amt), c = now(), left = cardLeft(c);
+      if(!a){ err.textContent = "Ödenen tutarı yazın."; return; }
+      if(c.rate == null){ err.textContent = "Komisyon oranını yazın; komisyon yoksa 0 yazın."; return; }
+      if(left != null && payGross({a, r: c.rate}) > left && !done.dataset.ok){ done.dataset.ok = "1"; done.textContent = "Limiti aşıyor. Yine de kaydet"; return; }
+      done.disabled = true;
+      const p = {id: newId(), a, r: c.rate};
+      dirty = false; clearTimeout(timer);
+      const ok = await patchCard(id, x => ({limit: c.limit, rate: c.rate, pays: [...(x.pays || []), p]}));
+      done.disabled = false;
+      if(!ok){ dirty = true; err.textContent = dbErr(); return; }
+      closeSheet(); render();
+      toast(`${fmtFull.format(a)} ödendi`, "Geri al", async () => { if(V.cards && await patchCard(id, x => ({pays: (x.pays || []).filter(y => y.id !== p.id)}))) render(); });
+    };
+    $s("#kpClose").onclick = closeSheet;
+    pays(); fill();
+  });
+}
 async function copyQuiet(v, what){
   try { await navigator.clipboard.writeText(v); toast(`${what} kopyalandı`); }
   catch(e){ toast("Kopyalanamadı. Uzun basıp seçerek kopyalayın."); }
@@ -1635,6 +1833,7 @@ async function vaultCreate(){
   V.salt = crypto.getRandomValues(new Uint8Array(16));
   V.key = await deriveKey(a, V.salt, VAULT_ITER); V.cards = [];
   if(!(await saveVault())){ V.key = V.salt = V.cards = null; err.textContent = dbErr(); return; }
+  await rememberKey();
   touchVault(); render(); toast("PIN belirlendi. Kartlarınızı ekleyebilirsiniz.");
 }
 async function vaultOpen(){
@@ -1645,9 +1844,9 @@ async function vaultOpen(){
   try {
     const v = S.vault, salt = unb64(v.salt);
     const key = await deriveKey(pin, salt, v.iter);
-    const pt = await crypto.subtle.decrypt({name: "AES-GCM", iv: unb64(v.iv)}, key, unb64(v.ct));
-    const cards = JSON.parse(new TextDecoder().decode(pt));
-    V.key = key; V.salt = salt; V.cards = Array.isArray(cards) ? cards : [];
+    const cards = await readVault(key);
+    V.key = key; V.salt = salt; V.cards = cards;
+    await rememberKey();
     try { localStorage.removeItem(PIN_FAIL_KEY); } catch(e){}
     touchVault(); render();
   } catch(e){
@@ -1659,7 +1858,7 @@ async function vaultOpen(){
 }
 function vaultForgot(el){
   if(el.dataset.confirm !== "1"){ el.dataset.confirm = "1"; el.textContent = "Bütün kartlar silinecek. Onaylamak için tekrar dokunun"; return; }
-  S.vault = null; V.key = V.salt = V.cards = null;
+  S.vault = null; V.key = V.salt = V.cards = null; forgetKey();
   persist(); render(); toast("Kartlar silindi. Yeni PIN belirleyebilirsiniz.");
 }
 function openPinChange(){
@@ -1680,6 +1879,7 @@ function openPinChange(){
       const prev = {key: V.key, salt: V.salt};
       V.salt = crypto.getRandomValues(new Uint8Array(16)); V.key = await deriveKey(a, V.salt, VAULT_ITER);
       if(!(await saveVault())){ V.key = prev.key; V.salt = prev.salt; err.textContent = dbErr(); return; }
+      await rememberKey();
       closeSheet(); toast("PIN değiştirildi");
     };
   });
@@ -1726,7 +1926,7 @@ function openCardEditor(id){
         save.dataset.ok = number;
         err.textContent = "Kart numarası hatalı görünüyor. Kontrol edin; yine de kaydetmek için tekrar dokunun."; return;
       }
-      const card = {id: c ? c.id : newId(), label, holder: sh.querySelector("#kHolder").value.trim(), number, exp: e, cvv: cvv.value, note: sh.querySelector("#kNote").value.trim()};
+      const card = {...(c || {}), id: c ? c.id : newId(), label, holder: sh.querySelector("#kHolder").value.trim(), number, exp: e, cvv: cvv.value, note: sh.querySelector("#kNote").value.trim()};
       if(!(await store([...V.cards.filter(x => x.id !== card.id), card]))) return;
       closeSheet(); render(); toast(c ? "Kaydedildi" : `${label} eklendi`);
     };
@@ -2011,6 +2211,7 @@ function cleanBanka(d){
     id: String(c.id ?? "") || newId(), label: String(c.label ?? "").trim(),
     n: Number.isInteger(Number(c.n)) && Number(c.n) >= 1 ? Number(c.n) : 1, rate: numOrNull(c.rate)
   })).filter(c => c.label && c.rate != null && c.rate >= 0);
+  out.kartTop = numOrNull(d.kartTop) > 0 ? Number(d.kartTop) : null;  // Kartlar › Ödeme: total to pay
   out.cardsAt = isDate(d.cardsAt) ? d.cardsAt : null;
   if(isObj(d.yield) && numOrNull(d.yield.rate) > 0){
     const st = numOrNull(d.yield.stopaj);
@@ -2747,6 +2948,10 @@ document.addEventListener("click", e => {
     const c = V.cards && V.cards.find(x => x.id === el.dataset.id);
     if(c) copyQuiet([c.holder && `Kart sahibi: ${c.holder}`, `Kart no: ${c.number}`, c.exp && `Son kullanma: ${c.exp}`, c.cvv && `CVV: ${c.cvv}`].filter(Boolean).join("\n"), "Kart bilgileri");
   }
+  else if(act === "kseg"){ kseg = el.dataset.seg; S.iq = ""; render(); }
+  else if(act === "kp-open") openKartPay(el.dataset.id);
+  else if(act === "kp-top") openKartTop();
+  else if(act === "kp-reset") kartReset(el);
   else if(act === "vault-create") vaultCreate();
   else if(act === "vault-open") vaultOpen();
   else if(act === "vault-forgot") vaultForgot(el);
@@ -2797,7 +3002,7 @@ $("#menuBtn").onclick = openMenu;
 
 function setTab(tab){
   if(SEL.keys.size) endSel();
-  if(tab !== "bilgiler") lockVault();
+  if(tab !== "bilgiler") idleLock();
   S.tab = tab; if(tab==="ay" && !S.cursor) S.cursor = curPeriod();
   if(location.hash !== "#"+tab) history.replaceState(null, "", "#"+tab);
   render(); window.scrollTo(0,0);
@@ -3402,7 +3607,7 @@ function openMenu(){
       if(isObj(data.banka)) S.banka = cleanBanka(data.banka);  // likewise for the banks
       if(!persist()){ S.items = prev.items; S.months = prev.months; S.cats = prev.cats; S.infos = prevInfos; S.sube = prevSube; S.vault = prevVault; S.agg = prevAgg; S.banka = prevBanka; S.failed = prevFailed; msg.textContent = dbErr(); return; }
       S.badRaw = null;
-      closeSheet(); render(); toast(`${mig.items.length} kalem yedekten yüklendi`);
+      closeSheet(); render(); autoOpenVault(); toast(`${mig.items.length} kalem yedekten yüklendi`);
     };
   });
 }
@@ -3458,6 +3663,7 @@ const bioErr = e => e && e.name === "NotAllowedError" ? "Parmak izi onaylanmadı
 function unlockApp(){
   const el = $("#lock"); if(el) el.remove();
   document.body.classList.remove("locked", "cover");
+  autoOpenVault();
 }
 function lockApp(){
   const c = lockCfg(); if(!c){ unlockApp(); return; }
@@ -3548,7 +3754,8 @@ function openLockSettings(){
         const salt = crypto.getRandomValues(new Uint8Array(16));
         const cfg = {v: 1, cred, pin: {salt: b64(salt), iter: VAULT_ITER, hash: await pinHash(p1, salt, VAULT_ITER)}};
         if(!saveLockCfg(cfg)){ err.textContent = dbErr(); return; }
-        closeSheet(); toast("Parmak izi kilidi açıldı");
+        await rememberKey();
+        closeSheet(); render(); toast("Parmak izi kilidi açıldı");
       } catch(e){ err.textContent = bioErr(e); }
       finally { on.disabled = false; }
     };
@@ -3563,7 +3770,7 @@ function openLockSettings(){
     const off = sh.querySelector("#lsOff");
     if(off) off.onclick = () => {
       if(off.dataset.confirm !== "1"){ off.dataset.confirm = "1"; off.textContent = "Kapatmak için tekrar dokunun"; return; }
-      saveLockCfg(null); document.body.classList.remove("cover"); closeSheet(); toast("Parmak izi kilidi kapatıldı");
+      saveLockCfg(null); forgetKey(); lockVault(); document.body.classList.remove("cover"); closeSheet(); toast("Parmak izi kilidi kapatıldı");
     };
   });
 }
@@ -3603,7 +3810,10 @@ function tick(){
 tick.d = iso(todayDate());
 setInterval(tick, 60000);
 document.addEventListener("visibilitychange", () => { if(!document.hidden) tick(); });
-window.addEventListener("storage", e => { if(e.key === KEY){ load(); if(!S.sube) S.sube = emptySube(); render(); } });
+window.addEventListener("storage", e => { if(e.key !== KEY) return;
+  load(); if(!S.sube) S.sube = emptySube(); render();
+  if(V.key) readVault(V.key).then(c => { V.cards = c; render(); }).catch(lockVault);  // changed in another window
+});
 boot();
 })();
 </script>
