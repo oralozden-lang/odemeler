@@ -192,6 +192,22 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .kp .check::after{content:"";position:absolute;inset:-9px}
 .kp .item .main{display:flex;align-items:center;gap:12px;min-height:44px;color:inherit}
 .kp .item .main>span:first-child{flex:1;min-width:0;display:grid;gap:3px}
+.kp .item .meta{display:grid;gap:1px}
+.kpy{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;color:var(--muted)}
+.kpy[hidden]{display:none}
+.kpy .l{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.kpy .l b{color:var(--ink)}
+.kpy .net{font-size:15px;font-weight:700;color:var(--ink);margin-top:4px}
+.kpy .net.ok,.kpy .net.ok b{color:var(--ok)}
+.kpy .cmp{border:0;background:none;color:var(--accent);font-weight:700;font-size:13px;min-height:44px;padding:0;margin-bottom:-10px}
+.kpy table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;margin-top:8px}
+.kpy th,.kpy td{text-align:right;padding:4px 0 4px 6px;border-top:1px solid var(--line)}
+.kpy th{border-top:0;font-weight:600}
+.kpy th:first-child,.kpy td:first-child{text-align:left;padding-left:0}
+.kpy td{height:44px;color:var(--ink)}
+.kpy td button{border:0;background:none;padding:0;min-height:44px;width:100%;text-align:left;color:inherit;font:inherit;font-weight:600;overflow-wrap:anywhere}
+.kpy tr.best td{color:var(--ok);font-weight:700}
+.kpy tr.cur td:first-child button{text-decoration:underline;text-underline-offset:3px}
 .kp .item.plan .check{border-color:var(--warn);color:var(--warn);border-style:dashed}
 .kp .item.plan .amt small{color:var(--warn);font-weight:700}
 .hero .kpplan{display:grid;gap:4px;font-size:13px;color:var(--hero-muted);border-top:1px solid rgba(255,255,255,.12);padding-top:8px}
@@ -530,7 +546,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 43;
+const APP_VERSION = 44;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1738,6 +1754,15 @@ function cardPlan(c, recent){
   const h = c.plan && !(c.pays || []).length ? limitHint(c, recent) : null;
   return h ? netFor(h.a, rateOf(c)) || 0 : 0;
 }
+const feeOf = (a, r) => cents(payGross({a, r}) - a);
+// what the money earns if it stays invested (Banka's rate) and pays the instalments itself, the first one a month
+// from now; net = that return less the commission, against paying the same amount without a card
+function payYield(a, r, n){
+  const y = S.banka.yield; if(!y || !(a > 0) || r == null || !(n >= 1)) return null;
+  const c = pesinCalc({P: a, T: payGross({a, r}), n, g: 1, rate: y.rate, stop: y.stopaj}), fee = feeOf(a, r);
+  const gain = cents(c.rows.reduce((t, x) => t + x.gain, 0));
+  return {fee, gain, net: cents(gain - fee)};
+}
 async function addPay(id, a, r, extra = {}){
   const p = {id: newId(), a, r};
   if(!(await patchCard(id, x => ({...extra, plan: false, pays: [...(x.pays || []), p]})))) return false;
@@ -1773,11 +1798,12 @@ function viewKartOdeme(){
   const paid = cents(V.cards.reduce((t, c) => t + cardPaid(c), 0)), fee = cents(V.cards.reduce((t, c) => t + cardFee(c), 0));
   const recent = recentPaid(), top = S.banka.kartTop, left = top == null ? null : cents(top - paid);
   const plan = cents(V.cards.reduce((t, c) => t + cardPlan(c, recent), 0));
+  const planFee = cents(V.cards.reduce((t, c) => { const a = cardPlan(c, recent); return a ? t + feeOf(a, rateOf(c)) : t; }, 0));
   let h = `<section class="hero">
       <div class="split"><div><span class="lbl">Ödenen</span><b class="big" id="kpPaid">${fmtFull.format(paid)}</b></div>
       ${left == null ? "" : `<div><span class="lbl">${left < 0 ? "Fazla" : "Kalan"}</span><b class="big" id="kpLeft">${fmtFull.format(Math.abs(left))}</b></div>`}</div>
       <div class="row2"><span>Komisyon <b id="kpFee">${fmtFull.format(fee)}</b></span></div>
-      ${!plan ? "" : `<div class="kpplan"><div><span>Hazırlık</span><b id="kpPlan">${fmtFull.format(plan)}</b></div>
+      ${!plan ? "" : `<div class="kpplan"><div><span>Hazırlık · komisyon <span id="kpPlanFee">${fmtFull.format(planFee)}</span></span><b id="kpPlan">${fmtFull.format(plan)}</b></div>
       ${!(left > 0) ? "" : plan >= left ? `<div><span>Yetiyor, artan</span><b class="ok" id="kpAfter">${fmtFull.format(cents(plan - left))}</b></div>` : `<div><span>Hazırlık sonrası kalan</span><b id="kpAfter">${fmtFull.format(cents(left - plan))}</b></div>`}</div>`}
       <button class="kptop" type="button" data-act="kp-top">${top == null ? "Ödenecek toplamı yaz" : `Ödenecek ${fmtFull.format(top)}`}</button>
     </section>
@@ -1785,7 +1811,9 @@ function viewKartOdeme(){
   h += cardsByName().map(c => {
     const p = cardPaid(c), rt = rateOf(c), net = netFor(cardLeft(c), rt), h = !p && c.limit == null ? limitHint(c, recent) : null;
     const ready = h && rt != null, plan = ready && c.plan;
-    const meta = [c.limit != null ? `Limit ${fmtFull.format(c.limit)}` : h && `Limit önerisi ${fmtFull.format(h.a)}`, rt != null && `%${fmtRate.format(rt)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
+    const due = p ? null : net != null ? net : ready ? netFor(h.a, rt) : null, fee = p ? cardFee(c) : due ? feeOf(due, rt) : null;
+    const meta = [c.limit != null ? `Limit ${fmtFull.format(c.limit)}` : h && `Limit önerisi ${fmtFull.format(h.a)}`,
+      [rt != null && `%${fmtRate.format(rt)}`, fee != null && `komisyon ${fmtFull.format(fee)}`].filter(Boolean).join(" · ")].filter(Boolean).map(x => `<span>${x}</span>`).join("") || "Limit yazılmadı";
     const amt = p ? `<span class="amt">${fmtFull.format(p)}${net >= 1 ? `<small>kalan ${fmtFull.format(net)}</small>` : ""}</span>`
       : net != null ? `<span class="amt">${fmtFull.format(net)}</span>`
       : ready ? `<span class="amt${plan ? "" : " none"}">${fmtFull.format(netFor(h.a, rt))}<small>${plan ? "hazırlık · öneri" : "öneri"}</small></span>`
@@ -1841,6 +1869,7 @@ function openKartPay(id, keepAmt){
     <div class="field kpman" id="kpMan" hidden><label for="kpRate">Komisyon %</label><input id="kpRate" data-money data-dec="4" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,7221" value="${rateInput(c0.rate)}"></div>
     <div class="field"><label for="kpAmt">Ödenecek tutar</label><div class="kpamt"><input id="kpAmt" data-money inputmode="decimal" autocomplete="off" placeholder="0,00"><button class="rbtn" type="button" id="kpCopy" aria-label="Tutarı kopyala">${IC2.copy}</button></div></div>
     <p class="kpinfo" id="kpInfo"></p>
+    <div class="kpy" id="kpY" hidden></div>
     <div class="kprows">${row("Kart sahibi", c0.holder, c0.holder)}${row("Kart numarası", fmtCardNo(c0.number), c0.number)}${row("Son kullanma", c0.exp, c0.exp)}${row("CVV", c0.cvv, c0.cvv)}</div>
     <p class="err" id="kpErr" role="alert"></p>
     <div class="btns"><button class="btn primary" type="button" id="kpDone">Ödendi</button></div>
@@ -1850,12 +1879,29 @@ function openKartPay(id, keepAmt){
     const val = (el, d) => { const n = parseAmount(el.value, d); return n == null || Number.isNaN(n) ? null : n; };
     let typed = false, timer = null, dirty = false;
     const now = () => ({...cur(), limit: val(lim), rk: pick.value && pick.value !== "elle" ? pick.value : null, rate: pick.value ? val(rate, 4) : null});
+    let cmpOpen = false;
+    const yieldBox = a => {
+      const box = $s("#kpY"), x = S.banka.cards.find(k => k.id === pick.value), y = x && payYield(a, x.rate, x.n);
+      box.hidden = !y; if(!y){ box.innerHTML = ""; return; }
+      const nets = cmpOpen ? S.banka.cards.map(k => ({k, y: payYield(a, k.rate, k.n)})).sort((p, q) => q.y.net - p.y.net) : [];
+      const f = n => fmtFull.format(n);
+      box.innerHTML = `<div class="l"><span>${x.n > 1 ? `${x.n} taksit` : "Peşin"} · getiri</span><b id="kpGain">${f(y.gain)}</b></div>
+        <div class="l net${y.net > 0 ? " ok" : ""}"><span>${y.net > 0 ? "Net kazanç" : "Net maliyet"}</span><b id="kpNet">${f(Math.abs(y.net))}</b></div>
+        ${S.banka.cards.length > 1 ? `<button class="cmp" type="button" id="kpCmp" aria-expanded="${cmpOpen}">${cmpOpen ? "Kıyaslamayı kapat" : "Kıyasla"}</button>` : ""}
+        ${cmpOpen ? `<table><thead><tr><th>Oran</th><th>Komisyon</th><th>Getiri</th><th>Net</th></tr></thead><tbody>${nets.map((o, i) => `<tr class="${i === 0 ? "best" : ""}${o.k.id === x.id ? " cur" : ""}"><td><button type="button" data-rk="${esc(o.k.id)}">${esc(o.k.label)}</button></td><td>${f(o.y.fee)}</td><td>${f(o.y.gain)}</td><td>${o.y.net > 0 ? "+" : ""}${f(o.y.net)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+    };
+    $s("#kpY").addEventListener("click", e => {
+      if(e.target.closest("#kpCmp")){ cmpOpen = !cmpOpen; yieldBox(val(amt)); return; }
+      const b = e.target.closest("[data-rk]"); if(!b || b.dataset.rk === pick.value) return;
+      pick.value = b.dataset.rk; pick.dispatchEvent(new Event("change"));
+    });
     const fill = () => {
       const c = now(), rt = rateOf(c), net = netFor(cardLeft(c), rt);
       $s("#kpMan").hidden = pick.value !== "elle";
       if(!typed) amt.value = amt.dataset.prev = net ? amountInput(net) : "";
       const a = val(amt), over = a && rt != null && cardLeft(c) != null && payGross({a, r: rt}) > cardLeft(c);
       $s("#kpInfo").innerHTML = a && rt != null ? `Karttan çekilecek <b>${fmtFull.format(payGross({a, r: rt}))}</b> · komisyon <b>${fmtFull.format(cents(payGross({a, r: rt}) - a))}</b>${over ? `<br><b style="color:var(--late)">Limiti aşıyor. En çok ${fmtFull.format(net)}</b>` : ""}` : "";
+      yieldBox(a);
       delete done.dataset.ok; done.textContent = "Ödendi"; err.textContent = "";
     };
     const pays = () => { $s("#kpPays").innerHTML = (cur().pays || []).map(p => `<div class="brow"><div class="bv"><span>Ödendi · komisyon ${fmtFull.format(cents(payGross(p) - p.a))}</span><b>${fmtFull.format(p.a)}</b></div><button class="undo" type="button" data-undo="${esc(p.id)}">Geri al</button></div>`).join(""); $s("#kpPays").hidden = !(cur().pays || []).length; };
