@@ -188,8 +188,16 @@ input.pin:focus{border-color:var(--accent);background:var(--surface)}
 .copyall{display:flex;align-items:center;justify-content:center;gap:6px;margin:6px 0 8px}
 .copyall svg{width:18px;height:18px}
 .pinlink{text-align:center;margin:14px 0}
-.kp .item{width:100%;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:inherit}
-.kp .item:first-child{border-top:0}
+.kp .check{position:relative}
+.kp .check::after{content:"";position:absolute;inset:-9px}
+.kp .item .main{display:flex;align-items:center;gap:12px;min-height:44px;color:inherit}
+.kp .item .main>span:first-child{flex:1;min-width:0;display:grid;gap:3px}
+.kp .item.plan .check{border-color:var(--warn);color:var(--warn);border-style:dashed}
+.kp .item.plan .amt small{color:var(--warn);font-weight:700}
+.hero .kpplan{display:grid;gap:4px;font-size:13px;color:var(--hero-muted);border-top:1px solid rgba(255,255,255,.12);padding-top:8px}
+.hero .kpplan div{display:flex;justify-content:space-between;gap:10px}
+.hero .kpplan b{color:var(--hero-ink);font-size:15px}
+.hero .kpplan b.ok{color:var(--hero-fill)}
 .kp .item.paid .name{text-decoration:none;color:var(--ink)}
 .kp .item.paid .amt{color:var(--ok)}
 .kp .item .amt.none{color:var(--muted);font-weight:600;font-size:13px}
@@ -522,7 +530,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 42;
+const APP_VERSION = 43;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1692,6 +1700,7 @@ function viewKartlar(){
 /* ---- Kartlar › Ödeme: what each card can still pay through the virtual POS ----
    The commission % (added on top of the payment) comes from Kart oranları in Banka; rk is the picked line's id.
    Kept on the card itself, so encrypted with it: limit, rk, rate (typed by hand, used when rk is empty) and
+   plan: the suggested limit is ticked as preparation (counts as not yet paid);
    pays [{id, a: amount paid, r: rate at that moment}]. The total to pay is S.banka.kartTop. */
 let kseg = "kart";
 const cents = n => Math.round(n * 100) / 100;
@@ -1723,6 +1732,34 @@ function recentPaid(){
   return out;
 }
 const limitHint = (c, paid = recentPaid()) => paid.get(nameKey(c.src || c.label)) || null;
+// still to be paid from this card: what its typed limit leaves, or the suggested limit once ticked
+function cardPlan(c, recent){
+  if(c.limit != null) return netFor(cardLeft(c), rateOf(c)) || 0;
+  const h = c.plan && !(c.pays || []).length ? limitHint(c, recent) : null;
+  return h ? netFor(h.a, rateOf(c)) || 0 : 0;
+}
+async function addPay(id, a, r, extra = {}){
+  const p = {id: newId(), a, r};
+  if(!(await patchCard(id, x => ({...extra, plan: false, pays: [...(x.pays || []), p]})))) return false;
+  toast(`${fmtFull.format(a)} ödendi`, "Geri al", async () => { if(V.cards && await patchCard(id, x => ({pays: (x.pays || []).filter(y => y.id !== p.id)}))) render(); });
+  return true;
+}
+/* the tick: with a typed limit it marks the whole payable amount paid (again: takes it back); a limit that is only
+   a suggestion is never paid by a tick, just put into the preparation */
+async function kartTick(id){
+  const c = V.cards && V.cards.find(x => x.id === id); if(!c) return;
+  const pays = c.pays || [], rt = rateOf(c), net = netFor(cardLeft(c), rt);
+  let ok = true;
+  if(pays.length > 1){ openKartPay(id); return; }
+  if(pays.length){
+    ok = await patchCard(id, () => ({pays: []}));
+    if(ok) toast(`${fmtFull.format(pays[0].a)} geri alındı`, "Geri al", async () => { if(V.cards && await patchCard(id, () => ({pays}))) render(); });
+  }
+  else if(net > 0) ok = await addPay(id, net, rt);
+  else if(c.limit == null && rt != null && limitHint(c)) ok = await patchCard(id, x => ({plan: !x.plan}));
+  else { openKartPay(id); return; }
+  if(ok) render(); else toast(dbErr());
+}
 const cardsByName = () => V.cards.slice().sort((a, b) => a.label.localeCompare(b.label, "tr"));
 async function storeCards(cards){
   const prev = V.cards; if(!prev) return false;
@@ -1735,21 +1772,28 @@ const patchCard = (id, fn) => storeCards((V.cards || []).map(c => c.id === id ? 
 function viewKartOdeme(){
   const paid = cents(V.cards.reduce((t, c) => t + cardPaid(c), 0)), fee = cents(V.cards.reduce((t, c) => t + cardFee(c), 0));
   const recent = recentPaid(), top = S.banka.kartTop, left = top == null ? null : cents(top - paid);
+  const plan = cents(V.cards.reduce((t, c) => t + cardPlan(c, recent), 0));
   let h = `<section class="hero">
       <div class="split"><div><span class="lbl">Ödenen</span><b class="big" id="kpPaid">${fmtFull.format(paid)}</b></div>
       ${left == null ? "" : `<div><span class="lbl">${left < 0 ? "Fazla" : "Kalan"}</span><b class="big" id="kpLeft">${fmtFull.format(Math.abs(left))}</b></div>`}</div>
       <div class="row2"><span>Komisyon <b id="kpFee">${fmtFull.format(fee)}</b></span></div>
+      ${!plan ? "" : `<div class="kpplan"><div><span>Hazırlık</span><b id="kpPlan">${fmtFull.format(plan)}</b></div>
+      ${!(left > 0) ? "" : plan >= left ? `<div><span>Yetiyor, artan</span><b class="ok" id="kpAfter">${fmtFull.format(cents(plan - left))}</b></div>` : `<div><span>Hazırlık sonrası kalan</span><b id="kpAfter">${fmtFull.format(cents(left - plan))}</b></div>`}</div>`}
       <button class="kptop" type="button" data-act="kp-top">${top == null ? "Ödenecek toplamı yaz" : `Ödenecek ${fmtFull.format(top)}`}</button>
     </section>
     <div class="list kp" style="margin-top:12px">`;
   h += cardsByName().map(c => {
-    const p = cardPaid(c), net = netFor(cardLeft(c), rateOf(c)), rt = rateOf(c);
-    const meta = [c.limit != null && `Limit ${fmtFull.format(c.limit)}`, rt != null && `%${fmtRate.format(rt)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
+    const p = cardPaid(c), rt = rateOf(c), net = netFor(cardLeft(c), rt), h = !p && c.limit == null ? limitHint(c, recent) : null;
+    const ready = h && rt != null, plan = ready && c.plan;
+    const meta = [c.limit != null ? `Limit ${fmtFull.format(c.limit)}` : h && `Limit önerisi ${fmtFull.format(h.a)}`, rt != null && `%${fmtRate.format(rt)}`].filter(Boolean).join(" · ") || "Limit yazılmadı";
     const amt = p ? `<span class="amt">${fmtFull.format(p)}${net >= 1 ? `<small>kalan ${fmtFull.format(net)}</small>` : ""}</span>`
-      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>` : c.limit == null && limitHint(c, recent) ? `<span class="amt none">${fmtFull.format(limitHint(c, recent).a)}<small>öneri</small></span>` : `<span class="amt none">${c.limit == null ? "Limit gir" : "Oran seç"}</span>`;
-    return `<button class="item${p ? " paid" : ""}" type="button" data-act="kp-open" data-id="${esc(c.id)}"><span class="check">${ICON.check}</span><span class="main"><span class="name">${esc(c.label)}</span><span class="meta">${meta}</span></span>${amt}</button>`;
+      : net != null ? `<span class="amt">${fmtFull.format(net)}</span>`
+      : ready ? `<span class="amt${plan ? "" : " none"}">${fmtFull.format(netFor(h.a, rt))}<small>${plan ? "hazırlık · öneri" : "öneri"}</small></span>`
+      : `<span class="amt none">${c.limit == null && !h ? "Limit gir" : "Oran seç"}</span>`;
+    const what = p ? "ödendi, geri al" : plan ? "hazırlıktan çıkar" : ready ? "hazırlığa ekle" : "ödendi işaretle";
+    return `<div class="item${p ? " paid" : plan ? " plan" : ""}"><button class="check" type="button" data-act="kp-tick" data-id="${esc(c.id)}" aria-label="${esc(c.label)}: ${what}">${ICON.check}</button><button class="main" type="button" data-act="kp-open" data-id="${esc(c.id)}"><span><span class="name">${esc(c.label)}</span><span class="meta">${meta}</span></span>${amt}</button></div>`;
   }).join("") + `</div>`;
-  if(V.cards.some(c => c.limit != null || (c.pays || []).length) || top != null) h += `<p class="pinlink"><button type="button" data-act="kp-reset" style="min-height:44px">Listeyi sıfırla</button></p>`;
+  if(V.cards.some(c => c.limit != null || (c.pays || []).length || c.plan) || top != null) h += `<p class="pinlink"><button type="button" data-act="kp-reset" style="min-height:44px">Listeyi sıfırla</button></p>`;
   return h;
 }
 function saveKartTop(v){
@@ -1773,8 +1817,8 @@ function openKartTop(){
 }
 async function kartReset(el){
   if(el.dataset.confirm !== "1"){ el.dataset.confirm = "1"; el.textContent = "Limitler ve ödemeler silinecek. Onaylamak için tekrar dokunun"; return; }
-  const old = new Map(V.cards.map(c => [c.id, {limit: c.limit, pays: c.pays}])), top = S.banka.kartTop;
-  if(!(await storeCards(V.cards.map(({limit, pays, ...c}) => c)))){ toast(dbErr()); return; }
+  const old = new Map(V.cards.map(c => [c.id, {limit: c.limit, pays: c.pays, plan: c.plan}])), top = S.banka.kartTop;
+  if(!(await storeCards(V.cards.map(({limit, pays, plan, ...c}) => c)))){ toast(dbErr()); return; }
   saveKartTop(null); render();
   toast("Liste sıfırlandı", "Geri al", async () => {
     if(!V.cards) return;
@@ -1863,13 +1907,11 @@ function openKartPay(id, keepAmt){
       if(rt == null){ err.textContent = pick.value ? "Komisyon oranını yazın; komisyon yoksa 0 yazın." : "Komisyonu seçin."; return; }
       if(left != null && payGross({a, r: rt}) > left && !done.dataset.ok){ done.dataset.ok = "1"; done.textContent = "Limiti aşıyor. Yine de kaydet"; return; }
       done.disabled = true;
-      const p = {id: newId(), a, r: rt};
       dirty = false; clearTimeout(timer);
-      const ok = await patchCard(id, x => ({limit: c.limit, rk: c.rk, rate: c.rate, pays: [...(x.pays || []), p]}));
+      const ok = await addPay(id, a, rt, {limit: c.limit, rk: c.rk, rate: c.rate});
       done.disabled = false;
       if(!ok){ dirty = true; err.textContent = dbErr(); return; }
       closeSheet(); render();
-      toast(`${fmtFull.format(a)} ödendi`, "Geri al", async () => { if(V.cards && await patchCard(id, x => ({pays: (x.pays || []).filter(y => y.id !== p.id)}))) render(); });
     };
     $s("#kpClose").onclick = closeSheet;
     if(keepAmt){ typed = true; amt.value = amountInput(keepAmt); }
@@ -3004,6 +3046,7 @@ document.addEventListener("click", e => {
   }
   else if(act === "kseg"){ kseg = el.dataset.seg; S.iq = ""; render(); }
   else if(act === "kp-open") openKartPay(el.dataset.id);
+  else if(act === "kp-tick") kartTick(el.dataset.id);
   else if(act === "kp-top") openKartTop();
   else if(act === "kp-reset") kartReset(el);
   else if(act === "vault-create") vaultCreate();
