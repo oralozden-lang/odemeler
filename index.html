@@ -476,6 +476,11 @@ label .bkage{margin-left:6px}
 .tmain h3{font-family:var(--font-display);font-size:17px;margin:0 0 4px}
 .tmain p{margin:0;font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .tcard .ed{position:absolute;top:10px;right:10px}
+#view .tmain{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.gnote{margin:8px 0 14px;font-size:15.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.gfoot{position:sticky;bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--surface);border-top:1px solid var(--line);margin:0 -18px;padding:10px 18px calc(env(safe-area-inset-bottom) + 14px)}
+.sheet.gview{padding-bottom:0}
+.gfoot .btn:only-child{grid-column:1/-1}
 @keyframes fade{from{opacity:0}}
 /* tab change by swipe: the new tab slides in from the side it came from */
 #view.from-r{animation:fromR .22s ease}
@@ -548,7 +553,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 45;
+const APP_VERSION = 46;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1531,23 +1536,39 @@ function setBseg(seg){
   S.bseg = seg; S.iq = ""; S.aggAll = false; render(); window.scrollTo(0, 0);
 }
 
-/* ---- Genel: title + text cards (no PIN). Tap a card to copy its text exactly as written ---- */
+/* ---- Genel: title + text cards (no PIN). Tap a card to read it in full, hold it to copy its text exactly as written ---- */
 async function copyText(v, title){
   try { await navigator.clipboard.writeText(v); toast(`Kopyalandı: ${title}`); }
   catch(e){ toast("Kopyalanamadı. Uzun basıp seçerek kopyalayın."); }
 }
 function viewGenel(){
   const all = S.sube.general || [];
-  if(!all.length) return `<div class="state"><h2>Henüz metin yok</h2>Sık kullandığınız metinleri ve bilgileri ekleyin; karta dokununca kopyalanır.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="gen-new">Kart ekle</button></div></div>`;
+  if(!all.length) return `<div class="state"><h2>Henüz metin yok</h2>Sık kullandığınız metinleri ve bilgileri ekleyin; karta dokununca açılır, basılı tutunca kopyalanır.<div class="btns" style="margin-top:18px"><button class="btn primary" type="button" data-act="gen-new">Kart ekle</button></div></div>`;
   const q = S.iq.trim().toLocaleLowerCase("tr");
   const shown = all.slice().sort((a, b) => a.title.localeCompare(b.title, "tr")).filter(c => !q || (c.title + " " + c.note).toLocaleLowerCase("tr").includes(q));
   let h = `<label class="search" for="iq">${ICON.search}<input id="iq" type="search" placeholder="Genel bilgilerde ara" value="${esc(S.iq)}" autocomplete="off"></label>`;
   if(!shown.length) return h + `<div class="state"><h2>Sonuç yok</h2>Farklı bir kelimeyle arayın.</div>`;
   return h + `<div class="icards" style="margin-top:12px">` + shown.map(c => `
     <article class="icard tcard">
-      <button class="tmain" type="button" data-act="gen-copy" data-id="${esc(c.id)}" aria-label="Kopyala: ${esc(c.title)}"><h3>${esc(c.title)}</h3><p>${esc(c.note)}</p></button>
+      <button class="tmain" type="button" data-act="gen-open" data-id="${esc(c.id)}"><h3>${esc(c.title)}</h3><p>${esc(c.note)}</p></button>
       <button class="ed" type="button" data-act="gen-edit" data-id="${esc(c.id)}">Düzenle</button>
     </article>`).join("") + `</div>`;
+}
+const generalCard = id => (S.sube.general || []).find(x => x.id === id);
+const copyGeneral = c => c.note ? copyText(c.note, c.title) : toast("Bu kartta metin yok.");
+function openGeneralView(id){
+  const c = generalCard(id); if(!c) return;
+  openSheet(`
+    <h3>${esc(c.title)}</h3>
+    <div class="gnote">${esc(c.note)}</div>
+    <div class="gfoot">
+      ${c.note ? `<button class="btn primary" type="button" id="gvCopy">Kopyala</button>` : ""}
+      <button class="btn" type="button" id="gvEdit">Düzenle</button>
+    </div>`, sh => {
+    sh.classList.add("gview");
+    const cp = sh.querySelector("#gvCopy"); if(cp) cp.onclick = () => copyGeneral(c);
+    sh.querySelector("#gvEdit").onclick = () => openGeneralEditor(id);
+  });
 }
 function openGeneralEditor(id){
   const c = id ? (S.sube.general || []).find(x => x.id === id) : null;
@@ -2989,20 +3010,23 @@ function endSel(){
   if(SEL.entry){ SEL.entry = false; history.back(); }
   render();  // always: the last row may have been dropped just before, with the bar still on screen
 }
-let lp = null, lpFired = false;
+let lp = null, lpFired = false, lpCopy = null;
 document.addEventListener("pointerdown", e => {
-  lpFired = false;
-  const row = e.target.closest("#view .item[data-period]");
+  lpFired = false; lpCopy = null;
+  const row = e.target.closest("#view .item[data-period], #view .tmain");
   if(!row || $(".overlay") || e.button > 0) return;
   lp = {x: e.clientX, y: e.clientY, t: setTimeout(() => {
     lp = null; lpFired = true;
-    pickRow(row);  // a long press picks a row, or drops one already picked
+    if(row.classList.contains("tmain")) lpCopy = row.dataset.id;  // Genel card: copied when the finger lifts, the browser allows it only then
+    else pickRow(row);  // a long press picks a row, or drops one already picked
     try { navigator.vibrate && navigator.vibrate(15); } catch(err){}
   }, 480)};
 }, {passive: true});
 const lpCancel = () => { if(lp){ clearTimeout(lp.t); lp = null; } };
 document.addEventListener("pointermove", e => { if(lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); }, {passive: true});
 ["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, lpCancel, {passive: true}));
+document.addEventListener("pointerup", () => { const c = lpCopy && generalCard(lpCopy); lpCopy = null; if(c) copyGeneral(c); }, {passive: true});
+document.addEventListener("pointercancel", () => { lpCopy = null; }, {passive: true});
 window.addEventListener("scroll", lpCancel, {passive: true});
 // the click that ends a long press must not also open the row; while picking, a tap on a row picks it
 document.addEventListener("click", e => {
@@ -3011,7 +3035,7 @@ document.addEventListener("click", e => {
   const row = e.target.closest("#view .item[data-period]");
   if(row){ e.stopPropagation(); e.preventDefault(); pickRow(row); }
 }, true);
-document.addEventListener("contextmenu", e => { if(e.target.closest("#view .item[data-period]")) e.preventDefault(); });
+document.addEventListener("contextmenu", e => { if(e.target.closest("#view .item[data-period], #view .tmain")) e.preventDefault(); });
 
 /* ---------- render ---------- */
 function render(){
@@ -3084,7 +3108,7 @@ document.addEventListener("click", e => {
   else if(act === "bseg") setBseg(el.dataset.seg);
   else if(act === "gen-new") openGeneralEditor(null);
   else if(act === "gen-edit") openGeneralEditor(el.dataset.id);
-  else if(act === "gen-copy"){ const c = (S.sube.general || []).find(x => x.id === el.dataset.id); if(c) copyText(c.note, c.title); }
+  else if(act === "gen-open") openGeneralView(el.dataset.id);
   else if(act === "card-new") openCardEditor(null);
   else if(act === "card-edit") openCardEditor(el.dataset.id);
   else if(act === "card-copy") copyQuiet(el.dataset.v, el.dataset.what);
