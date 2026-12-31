@@ -74,6 +74,8 @@ header.top .date{color:#4A5863;font-size:13px;font-weight:500;margin-top:2px}
 .paidline:first-child{border-top:0}
 .paidline b{color:var(--accent)}
 .sec-head .sum{font-size:13px;color:var(--muted);font-weight:600}
+.selsum{text-align:right;font-size:13px;color:var(--muted);padding:0 4px 8px;margin-top:-4px}
+.selsum b{color:var(--ink)}
 .sec-late h2{color:var(--late)}
 .list{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);border:1px solid var(--line);overflow:hidden}
 .empty-line{padding:16px;color:var(--muted);font-size:14px}
@@ -561,7 +563,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 49;
+const APP_VERSION = 50;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1100,12 +1102,17 @@ function listBodyHTML(list, key, opts){
   return list.filter(o => !o.paid).map(o => rowHTML(o, opts)).join("") +
     `<button class="paidline" type="button" data-act="hide-paid" data-key="${esc(key)}">${paidN} ödenen gizli · <b>Göster</b></button>`;
 }
+// while picking: what is picked of this heading's unpaid rows, and what is left of them
+function selSumHTML(list){
+  const open = list.filter(o => !o.paid), on = open.filter(o => SEL.keys.has(o.period + "|" + o.it.id));
+  return on.length ? `<div class="selsum num">Seçili ${tl(sum(on))} · <b>Kalan ${tl(sum(open.filter(o => !on.includes(o))))}</b></div>` : "";
+}
 function sectionHTML(title, list, opts = {}){
   if(!list.length && !opts.showEmpty) return "";
   const open = list.filter(o => !o.paid);
   const total = sum(open);
   return `<section class="section ${opts.cls||""}">
-    <div class="sec-head"><h2>${esc(title)} ${countHTML(opts.key, open.length, list.length)}</h2>${total ? `<span class="sum num">${tl(total)}</span>` : ""}</div>
+    <div class="sec-head"><h2>${esc(title)} ${countHTML(opts.key, open.length, list.length)}</h2>${total ? `<span class="sum num">${tl(total)}</span>` : ""}</div>${selSumHTML(list)}
     <div class="list">${list.length ? listBodyHTML(list, opts.key, opts) : `<div class="empty-line">${esc(opts.emptyText||"Ödeme yok.")}</div>`}</div>
   </section>`;
 }
@@ -1197,7 +1204,7 @@ function dayGroupsHTML(list, t, keyed){
   let h = "";
   for(const [date, g] of groups){
     const key = keyed ? "d:" + date : null, open = g.filter(o => !o.paid).length;
-    h += `<section class="section"><div class="day-head${date===t?" today":""}"><span>${esc(fd(fmtHead, date))}${date===t?" · Bugün":""}${key && open !== g.length ? " " + countHTML(key, open, g.length) : ""}</span><span class="num">${tl(sum(g))}</span></div>
+    h += `<section class="section"><div class="day-head${date===t?" today":""}"><span>${esc(fd(fmtHead, date))}${date===t?" · Bugün":""}${key && open !== g.length ? " " + countHTML(key, open, g.length) : ""}</span><span class="num">${tl(sum(g))}</span></div>${selSumHTML(g)}
       <div class="list">${listBodyHTML(g, key, {hideDate:true})}</div></section>`;
   }
   return h;
