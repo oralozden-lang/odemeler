@@ -561,7 +561,7 @@ const DEFAULT_CATS = [
   {id:"diger",    label:"Diğer",         h:210, kind:"variable"}
 ];
 // Shown at the bottom of the ⋯ menu. Keep equal to the number in sw.js VERSION.
-const APP_VERSION = 48;
+const APP_VERSION = 49;
 const KIND_LABEL = {fixed:"Sabit tutar", variable:"Her ay değişir"};
 const MS = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
 const ML = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
@@ -1781,11 +1781,12 @@ function recentPaid(){
   return out;
 }
 const limitHint = (c, paid = recentPaid()) => paid.get(nameKey(c.src || c.label)) || null;
-// still to be paid from this card: what its typed limit leaves, or the suggested limit once ticked
+// still to be paid from this card: the amount typed by hand, else what its limit allows, or the suggested limit once ticked
 function cardPlan(c, recent){
   if(c.amt != null) return rateOf(c) == null || c.off && !(c.pays || []).length ? 0 : c.amt;
-  if(c.limit != null) return c.off && !(c.pays || []).length ? 0 : netFor(cardLeft(c), rateOf(c)) || 0;
-  const h = c.plan && !(c.pays || []).length ? limitHint(c, recent) : null;
+  if((c.pays || []).length) return 0;  // paid: what is left of its limit is not planned unless an amount is typed
+  if(c.limit != null) return c.off ? 0 : netFor(cardLeft(c), rateOf(c)) || 0;
+  const h = c.plan ? limitHint(c, recent) : null;
   return h ? netFor(h.a, rateOf(c)) || 0 : 0;
 }
 const feeOf = (a, r) => cents(payGross({a, r}) - a);
